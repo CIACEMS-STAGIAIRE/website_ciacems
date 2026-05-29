@@ -1,0 +1,12 @@
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Nunito:ital,wght@0,400..700;1,400..700&family=Onest:wght@100..900&family=Oswald:wght@200..700&display=swap');
+
+.container {
+  padding: 10px;
+  max-width: 100%;
+}
+
+.Header-Section {
+  position: relative;
+  padding: 10px;
+  background: transparent;
+}

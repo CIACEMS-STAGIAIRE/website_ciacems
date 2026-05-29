@@ -1,0 +1,270 @@
+.NavBar {
+  padding: 10px;
+  display: none;
+}
+
+.Navbar-desktop1 {
+  position: relative;
+}
+
+.NavbarBrand {
+  display: flex;
+  color: #4A8EC4;
+  font-family: "Oswald", sans-serif;
+  cursor: pointer;
+}
+
+.NavbarBrand span {
+  font-size: 30px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+}
+
+.NavbarBrand span:nth-child(2) {
+  color: #E8A820;
+}
+
+.Mobile-NavbarToggleIcon {
+  width: 40px;
+  height: 40px;
+  padding: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+
+.NavBar-items {
+  position: absolute;
+  right: 20px;
+  min-width: 20%;
+  margin-top: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(10px);
+  padding: 12px;
+  border-radius: 12px;
+  opacity: 0;
+  max-height: 0;
+  overflow: hidden;
+  transform: translateY(-10px);
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Pour desktop, les onglets sont toujours visibles */
+.Navbar-desktop1 .NavBar-items {
+  position: static;
+  opacity: 1;
+  max-height: none;
+  transform: none;
+  background: transparent;
+  backdrop-filter: none;
+  padding: 0;
+  border-radius: 0;
+  pointer-events: auto;
+}
+
+.Navbar-desktop1 .NavItems {
+  pointer-events: auto;
+}
+
+.Navbar-desktop1 .NavItems li {
+  pointer-events: auto;
+}
+
+.Navbar-desktop1 .NavItems a {
+  pointer-events: auto;
+}
+
+.NavBar-items.open {
+  opacity: 1;
+  max-height: 400px;
+  transform: translateY(0);
+}
+
+.NavItems {
+  list-style: none;
+  display: flex;
+  gap: 12px;
+}
+
+.NavItems li {
+  font-size: 18px;
+  font-family: 'nunito';
+  padding: 5px;
+  cursor: pointer;
+}
+
+.NavItems li a {
+  color: white !important;
+  text-decoration: none !important;
+  transition: color 0.3s ease;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.NavItems li:hover a {
+  color: #E8A820 !important;
+}
+
+/* Pour desktop, ajuster la taille par défaut */
+.Navbar-desktop1 .NavItems li {
+  font-size: 15px;
+}
+
+.Navbar-desktop1 .NavItems li a {
+  color: white !important;
+  text-decoration: none !important;
+  transition: color 0.3s ease;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.Navbar-desktop1 .NavItems li:hover a {
+  color: #E8A820 !important;
+}
+
+
+
+.itemFormation {
+  padding-bottom: 15px !important;
+}
+
+.btnContact {
+  background-color: #20384a;
+  border: 2px solid #20384a;
+  color: #efc467;
+  padding: 10px;
+  border-radius: 12px;
+  font-family: "Oswald", sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  transition: all 0.3s;
+  text-align: center;
+  cursor: pointer;
+}
+
+.btnContact a {
+  color: #efc467 !important;
+  text-decoration: none !important;
+  transition: color 0.3s ease;
+}
+
+.btnContact:hover {
+  background-color: transparent;
+  border: 2px solid #20384a;
+}
+
+.btnContact:hover a {
+  color: #E8A820 !important;
+}
+
+/* Responsive mobile */
+@media (max-width: 900px) {
+  .Navbar-desktop1 {
+    display: none;
+  }
+
+  .NavBar {
+    display: flex;
+  }
+
+  .NavbarBrand span {
+    font-size: 20px;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+  }
+
+  .NavItems {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .NavItems li a {
+    color: white !important;
+    text-decoration: none !important;
+  }
+
+  .NavItems li:hover a {
+    color: #E8A820 !important;
+  }
+
+  .btnContact {
+    padding: 10px !important;
+    margin-top: 10px;
+    background: #e8a820;
+    border-radius: 12px;
+    color: #000000 !important;
+    font-weight: bold;
+  }
+
+  .btnContact a {
+    color: #000000 !important;
+  }
+}
+
+/* Pour desktop 901px et plus */
+@media (min-width: 901px) {
+  .Navbar-desktop1 {
+    display: block;
+  }
+
+  .NavBar {
+    display: none;
+  }
+
+  .shape-1 {
+    border-radius: 15px;
+    position: absolute;
+    top: 0%;
+    left: 7%;
+    width: 86%;
+    height: 12.86%;
+    clip-path: url(#shape-1) !important;
+    background: #0C0C0D;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 15px;
+    z-index: 10;
+  }
+}
+
+/* Responsive desktop 901px--1265px - ajustements spécifiques */
+@media (min-width: 901px) and (max-width: 1266px) {
+  .NavbarBrand span {
+    font-size: 18px !important;
+  }
+
+  .NavItems li:hover a {
+    color: #E8A820 !important;
+  }
+
+  .btnContact {
+    font-size: 15px !important;
+    padding: 6px !important;
+  }
+
+  .btnContact a {
+    color: #efc467 !important;
+  }
+}
+
+/* Pour les écrans plus larges que 1266px */
+@media (min-width: 1267px) {
+  .NavItems li:hover a {
+    color: #E8A820 !important;
+  }
+
+  .btnContact a {
+    color: #efc467 !important;
+  }
+}
