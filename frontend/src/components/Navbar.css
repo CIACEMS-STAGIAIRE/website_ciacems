@@ -1,30 +1,36 @@
-.NavBar {
+.nv-mob {
   padding: 10px;
   display: none;
 }
 
-.Navbar-desktop1 {
+.nv-dsk {
   position: relative;
+  display: none;
 }
 
-.NavbarBrand {
+.nv-dsk1 {
+  position: relative;
+  display: none;
+}
+
+.nv-br {
   display: flex;
   color: #4A8EC4;
   font-family: "Oswald", sans-serif;
   cursor: pointer;
 }
 
-.NavbarBrand span {
+.nv-br span {
   font-size: 30px;
   font-weight: 400;
   letter-spacing: 0.12em;
 }
 
-.NavbarBrand span:nth-child(2) {
+.nv-br-sp-2 {
   color: #E8A820;
 }
 
-.Mobile-NavbarToggleIcon {
+.nv-mob-tg-ic {
   width: 40px;
   height: 40px;
   padding: 5px;
@@ -40,7 +46,7 @@
   transition: background-color 180ms ease, transform 180ms ease;
 }
 
-.NavBar-items {
+.nv-mob-it {
   position: absolute;
   right: 20px;
   min-width: 20%;
@@ -57,7 +63,7 @@
 }
 
 /* Pour desktop, les onglets sont toujours visibles */
-.Navbar-desktop1 .NavBar-items {
+.nv-dsk1 .nv-dsk1-it {
   position: static;
   opacity: 1;
   max-height: none;
@@ -67,40 +73,40 @@
   padding: 0;
   border-radius: 0;
   pointer-events: auto;
+  display: flex;
 }
 
-.Navbar-desktop1 .NavItems {
-  pointer-events: auto;
-}
-
-.Navbar-desktop1 .NavItems li {
-  pointer-events: auto;
-}
-
-.Navbar-desktop1 .NavItems a {
-  pointer-events: auto;
-}
-
-.NavBar-items.open {
+/* Pour variante desktop */
+.nv-dsk .nv-dsk-it {
+  position: static;
   opacity: 1;
-  max-height: 400px;
-  transform: translateY(0);
+  max-height: none;
+  transform: none;
+  background: transparent;
+  backdrop-filter: none;
+  padding: 0;
+  border-radius: 0;
+  pointer-events: auto;
+  display: flex;
 }
 
-.NavItems {
+.nv-dsk .nv-dsk-it-ls {
   list-style: none;
   display: flex;
   gap: 12px;
+  pointer-events: auto;
 }
 
-.NavItems li {
-  font-size: 18px;
+.nv-dsk .nv-dsk-it-ls-it {
+  pointer-events: auto;
+  font-size: 15px;
   font-family: 'nunito';
   padding: 5px;
   cursor: pointer;
 }
 
-.NavItems li a {
+.nv-dsk .nv-dsk-it-ls-it a {
+  pointer-events: auto;
   color: white !important;
   text-decoration: none !important;
   transition: color 0.3s ease;
@@ -109,119 +115,119 @@
   height: 100%;
 }
 
-.NavItems li:hover a {
+.nv-dsk .nv-dsk-it-ls-it:hover a {
   color: #E8A820 !important;
 }
 
-/* Pour desktop, ajuster la taille par défaut */
-.Navbar-desktop1 .NavItems li {
+.nv-dsk1 .nv-dsk1-it-ls {
+  list-style: none;
+  display: flex;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.nv-dsk1 .nv-dsk1-it-ls-it {
+  pointer-events: auto;
   font-size: 15px;
-}
-
-.Navbar-desktop1 .NavItems li a {
-  color: white !important;
-  text-decoration: none !important;
-  transition: color 0.3s ease;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.Navbar-desktop1 .NavItems li:hover a {
-  color: #E8A820 !important;
-}
-
-
-
-.itemFormation {
-  padding-bottom: 15px !important;
-}
-
-.btnContact {
-  background-color: #20384a;
-  border: 2px solid #20384a;
-  color: #efc467;
-  padding: 10px;
-  border-radius: 12px;
-  font-family: "Oswald", sans-serif;
-  font-size: 16px;
-  font-weight: 400;
-  letter-spacing: 0.05em;
-  transition: all 0.3s;
-  text-align: center;
+  font-family: 'nunito';
+  padding: 5px;
   cursor: pointer;
 }
 
-.btnContact a {
-  color: #efc467 !important;
+.nv-dsk1 .nv-dsk1-it-ls-it a {
+  pointer-events: auto;
+  color: white !important;
   text-decoration: none !important;
   transition: color 0.3s ease;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
-.btnContact:hover {
-  background-color: transparent;
-  border: 2px solid #20384a;
-}
-
-.btnContact:hover a {
+.nv-dsk1 .nv-dsk1-it-ls-it:hover a {
   color: #E8A820 !important;
+}
+
+.nv-mob-it.open {
+  opacity: 1;
+  max-height: 400px;
+  transform: translateY(0);
+}
+
+.nv-mob-it-ls {
+  list-style: none;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center;
+  gap: 12px;
+}
+
+.nv-mob-it-ls-it {
+  font-size: 25px;
+  font-family: 'nunito';
+  padding: 5px;
+  cursor: pointer;
+}
+
+.nv-mob-it-ls-it a {
+  color: white !important;
+  text-decoration: none !important;
+  transition: color 0.3s ease;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.nv-mob-it-ls-it:hover a {
+  color: #E8A820 !important;
+}
+
+.nv-it-fm {
+  padding-bottom: 15px !important;
 }
 
 /* Responsive mobile */
 @media (max-width: 900px) {
-  .Navbar-desktop1 {
+  .nv-dsk1 {
     display: none;
   }
 
-  .NavBar {
+  .nv-mob {
     display: flex;
   }
 
-  .NavbarBrand span {
+  .nv-br span {
     font-size: 20px;
     font-weight: 400;
     letter-spacing: 0.08em;
   }
 
-  .NavItems {
+  .nv-mob-it-ls {
     flex-direction: column;
     gap: 12px;
   }
 
-  .NavItems li a {
+  .nv-mob-it-ls-it a {
     color: white !important;
     text-decoration: none !important;
   }
 
-  .NavItems li:hover a {
+  .nv-mob-it-ls-it:hover a {
     color: #E8A820 !important;
-  }
-
-  .btnContact {
-    padding: 10px !important;
-    margin-top: 10px;
-    background: #e8a820;
-    border-radius: 12px;
-    color: #000000 !important;
-    font-weight: bold;
-  }
-
-  .btnContact a {
-    color: #000000 !important;
   }
 }
 
 /* Pour desktop 901px et plus */
 @media (min-width: 901px) {
-  .Navbar-desktop1 {
+  .nv-dsk1 {
     display: block;
   }
 
-  .NavBar {
+  .nv-mob {
     display: none;
   }
 
-  .shape-1 {
+  .nv-dsk1-sh {
     border-radius: 15px;
     position: absolute;
     top: 0%;
@@ -238,33 +244,53 @@
   }
 }
 
-/* Responsive desktop 901px--1265px - ajustements spécifiques */
+/* Responsive desktop 901px--1266px - ajustements spécifiques */
 @media (min-width: 901px) and (max-width: 1266px) {
-  .NavbarBrand span {
+  .nv-br span {
     font-size: 18px !important;
   }
 
-  .NavItems li:hover a {
+  .nv-dsk1-it-ls-it:hover a {
     color: #E8A820 !important;
-  }
-
-  .btnContact {
-    font-size: 15px !important;
-    padding: 6px !important;
-  }
-
-  .btnContact a {
-    color: #efc467 !important;
   }
 }
 
-/* Pour les écrans plus larges que 1266px */
-@media (min-width: 1267px) {
-  .NavItems li:hover a {
-    color: #E8A820 !important;
+/* Desktop large (1266px et plus) - variante desktop */
+@media (min-width: 1266px) {
+  .nv-dsk {
+    display: block;
   }
 
-  .btnContact a {
-    color: #efc467 !important;
+  .nv-dsk1 {
+    display: none;
+  }
+
+  .nv-dsk-sh {
+    border-radius: 15px;
+    position: absolute;
+    top: 0%;
+    left: 17.93%;
+    width: 64.14%;
+    height: 12.86%;
+    clip-path: url(#shape-3) !important;
+    background: #0C0C0D;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 15px;
+    z-index: 10;
+  }
+
+  .nv-dsk-it-ls {
+    justify-content: space-between;
+    gap: 30px;
+  }
+
+  .nv-dsk-it-ls-it {
+    font-size: 22px;
+  }
+
+  .nv-br span {
+    font-size: 35px;
   }
 }

@@ -9,12 +9,12 @@ const statsData = [
 
 export function Stats() {
   return (
-    <div className="Stat-section">
-      <div className="stat-row">
+    <div className="sa-mn">
+      <div className="sa-rw">
         {statsData.map((stat, index) => (
-          <div key={index} className="stat">
-            <div className="num">{stat.num}</div>
-            <div className="label">{stat.label}</div>
+          <div key={index} className="sa-it">
+            <div className="sa-nm">{stat.num}</div>
+            <div className="sa-lb">{stat.label}</div>
           </div>
         ))}
       </div>

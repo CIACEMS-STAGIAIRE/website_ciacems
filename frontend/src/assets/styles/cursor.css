@@ -1,0 +1,75 @@
+/* =========================================
+   CSS DU CURSEUR PERSONNALISÉ
+   ========================================= */
+
+/* Cacher le curseur par défaut sur tout le site */
+* {
+  cursor: none !important;
+}
+
+/* Le petit point (précis, instantané) */
+.cc-dt {
+  width: 8px;
+  height: 8px;
+  background-color: #6C63FF; /* Couleur principale de l'agence */
+  border-radius: 50%;
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none; /* Empêche le curseur de bloquer les clics */
+  z-index: 99999;
+  transform: translate(-50%, -50%);
+  transition: width 0.3s, height 0.3s, background-color 0.3s, transform 0.2s;
+}
+
+/* Le grand cercle (fluide, retardé) */
+.cc-ot {
+  width: 40px;
+  height: 40px;
+  border: 2px solid rgba(108, 99, 255, 0.5);
+  border-radius: 50%;
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 99998;
+  transform: translate(-50%, -50%);
+  transition: width 0.3s ease-out, height 0.3s ease-out, border-color 0.3s, background-color 0.3s, transform 0.2s;
+}
+
+/* Effet au survol des éléments cliquables */
+.cc-dt.cc-hv {
+  width: 12px;
+  height: 12px;
+  background-color: #FF6584; /* Couleur secondaire */
+}
+
+.cc-ot.cc-hv {
+  width: 60px;
+  height: 60px;
+  border-color: rgba(255, 101, 132, 0.5);
+  background-color: rgba(255, 101, 132, 0.05);
+}
+
+/* Effet quand on clique/glisse n'importe où (style "Grab") */
+.cc-dt.cc-gr {
+  transform: translate(-50%, -50%) scale(0.5);
+  background-color: #ffffff;
+}
+
+.cc-ot.cc-gr {
+  transform: translate(-50%, -50%) scale(1.5);
+  border-color: rgba(255, 255, 255, 0.8);
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Désactiver le curseur personnalisé sur écrans tactiles */
+@media (pointer: coarse) {
+  .cc-dt,
+  .cc-ot {
+    display: none;
+  }
+  * {
+    cursor: auto !important;
+  }
+}

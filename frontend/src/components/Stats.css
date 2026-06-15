@@ -1,19 +1,20 @@
-.Stat-section {
-  margin-top: 1.5rem;
-  margin-bottom: 0.7rem;
+.sa-mn {
+  margin-top: 0rem;
+  margin-bottom: 0rem;
   background: #1f324b;
   width: 100%;
-  border-radius: 12px;
-  padding: 12px;
+  border-top-left-radius: 25px;
+  border-bottom-left-radius: 25px;
+  padding: 12px 30px;
 }
 
-.stat-row {
+.sa-rw {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 1rem;
 }
 
-.stat .num {
+.sa-it .sa-nm {
   font-family: 'Bebas Neue', sans-serif;
   font-size: 25px;
   color: #E8A820;
@@ -21,7 +22,7 @@
   line-height: 1;
 }
 
-.stat .label {
+.sa-it .sa-lb {
   font-size: 15px;
   letter-spacing: 2px;
   text-transform: uppercase;
@@ -31,40 +32,58 @@
 
 /* Responsive */
 @media (max-width: 900px) {
-  .Stat-section {
+  .sa-mn {
     margin-top: 1.5rem;
     margin-bottom: 0.7rem;
+    border-radius: 25px;
   }
 }
 
 @media (max-width: 1080px) and (min-width: 901px) {
-  .Stat-section {
+  .sa-mn {
     margin-top: 0;
     margin-bottom: 0;
     background: none;
     width: 100%;
-    border-radius: 12px;
+    border-radius: 25px;
     padding: 0;
   }
 
-  .stat-row {
+  .sa-rw {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: 20px;
+    padding: 0 20px;
   }
 }
 
 @media (max-width: 1266px) and (min-width: 1108px) {
-  .stat-row {
+  .sa-rw {
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     gap: 20px;
   }
 
-  .stat .num {
+  .sa-it .sa-nm {
     font-size: 30px;
   }
 
-  .stat .label {
+  .sa-it .sa-lb {
     font-size: 20px;
+  }
+}
+
+@media (min-width: 1266px) {
+  .sa-rw {
+    grid-template-columns: repeat(4, minmax(200px, 1fr));
+    gap: 20px;
+    justify-content: space-between;
+  }
+
+  .sa-it .sa-nm {
+    font-size: 37px;
+  }
+
+  .sa-it .sa-lb {
+    font-size: 22px;
   }
 }
