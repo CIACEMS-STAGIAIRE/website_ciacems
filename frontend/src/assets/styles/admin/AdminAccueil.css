@@ -1,0 +1,79 @@
+/* =========================================
+   ADMIN ACCUEIL — Page d'accueil admin
+   ========================================= */
+
+.admin-accueil .contact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.admin-accueil .contact-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  transition: all var(--transition-normal);
+}
+
+.admin-accueil .contact-card:hover {
+  border-color: var(--border-light);
+  transform: translateY(-1px);
+}
+
+.admin-accueil .contact-card-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 8px;
+}
+
+.admin-accueil .contact-card-value {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.admin-accueil .mission-preview {
+  background: linear-gradient(135deg, var(--bg-card), var(--bg-secondary));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  margin-bottom: 24px;
+}
+
+.admin-accueil .mission-preview h4 {
+  color: var(--text-primary);
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+
+.admin-accueil .mission-preview p {
+  color: var(--text-secondary);
+  line-height: 1.7;
+  font-size: 14px;
+}
+
+/* Stats edit grid responsive fix */
+.admin-accueil .stat-edit-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr auto;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+}
+
+@media (max-width: 900px) {
+  .admin-accueil .stat-edit-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-accueil .stat-edit-row {
+    grid-template-columns: 1fr;
+  }
+}

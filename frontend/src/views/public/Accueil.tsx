@@ -1,6 +1,27 @@
-import { HeroSection } from '../components/HeroSection';
-import '@/assets/styles/Accueil.css';
+import { useState } from 'react';
+import { HeroSection } from '../../components/HeroSection';
+import '@/assets/styles/public/Accueil.css';
+import { api } from '@/api';
+
 export function Accueil() {
+    const [nom, setNom] = useState('');
+    const [email, setEmail] = useState('');
+    const [nature, setNature] = useState('');
+    const [message, setMessage] = useState('');
+    const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setStatus('sending');
+        try {
+            await api.contactMessages.create({ nom, email, sujet: nature, message });
+            setStatus('sent');
+            setNom(''); setEmail(''); setNature(''); setMessage('');
+        } catch (err) {
+            console.error(err);
+            setStatus('error');
+        }
+    };
     return (
         <div className="accueil-wrapper">
             <HeroSection />
@@ -191,20 +212,31 @@ export function Accueil() {
 
                     <div className="contact-inner">
                         <div className="contact-form">
+                            {status === 'sent' && (
+                                <div style={{ padding: '12px 16px', borderRadius: '8px', background: 'rgba(0,200,100,0.1)', border: '1px solid rgba(0,200,100,0.3)', color: '#00c864', marginBottom: '16px' }}>
+                                    Message envoyé avec succès ! Nous vous répondrons rapidement.
+                                </div>
+                            )}
+                            {status === 'error' && (
+                                <div style={{ padding: '12px 16px', borderRadius: '8px', background: 'rgba(200,0,0,0.1)', border: '1px solid rgba(200,0,0,0.3)', color: '#ff4444', marginBottom: '16px' }}>
+                                    Une erreur est survenue. Veuillez réessayer.
+                                </div>
+                            )}
+                            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                             <div className="form-group">
-                                <label>Nom & Organisation</label>
-                                <input type="text" placeholder="Votre nom — votre structure" />
+                                <label>Nom &amp; Organisation</label>
+                                <input type="text" placeholder="Votre nom — votre structure" value={nom} onChange={e => setNom(e.target.value)} required />
                             </div>
                             <div className="form-group">
                                 <label>Email professionnel</label>
-                                <input type="email" placeholder="contact@votre-organisation.ci" />
+                                <input type="email" placeholder="contact@votre-organisation.ci" value={email} onChange={e => setEmail(e.target.value)} required />
                             </div>
                             <div className="form-group">
                                 <label>Nature de la demande</label>
-                                <select>
+                                <select value={nature} onChange={e => setNature(e.target.value)} required>
                                     <option value="">Sélectionner...</option>
-                                    <option>Audit & Architecture SI</option>
-                                    <option>Ingénierie & Intégration</option>
+                                    <option>Audit &amp; Architecture SI</option>
+                                    <option>Ingénierie &amp; Intégration</option>
                                     <option>Gouvernance des données</option>
                                     <option>Formation — Étudiants</option>
                                     <option>Formation — Entreprise</option>
@@ -213,14 +245,16 @@ export function Accueil() {
                             </div>
                             <div className="form-group">
                                 <label>Décrivez votre contexte</label>
-                                <textarea rows={5} placeholder="Quel est le problème que vous cherchez à résoudre ? Quelle est votre organisation ? Quel est le contexte de votre demande ?"></textarea>
+                                <textarea rows={5} placeholder="Quel est le problème que vous cherchez à résoudre ?" value={message} onChange={e => setMessage(e.target.value)} required></textarea>
                             </div>
-                            <button className="btn-primary"
-                                style={{ alignSelf: 'flex-start', border: 'none', cursor: 'pointer', background:'#E8A820',
+                            <button type="submit" className="btn-primary"
+                                disabled={status === 'sending'}
+                                style={{ alignSelf: 'flex-start', border: 'none', cursor: status === 'sending' ? 'wait' : 'pointer', background:'#E8A820',
                                     padding: '10px 15px', borderRadius: '12px', fontSize: '18px'
                                  }}>
-                                Soumettre la demande
+                                {status === 'sending' ? 'Envoi...' : 'Soumettre la demande'}
                             </button>
+                            </form>
                         </div>
 
                         <div className="contact-info">

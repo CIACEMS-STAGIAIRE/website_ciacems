@@ -3,7 +3,8 @@
    ========================================= */
 
 /* Cacher le curseur par défaut sur tout le site */
-* {
+.custom-cursor-active,
+.custom-cursor-active * {
   cursor: none !important;
 }
 

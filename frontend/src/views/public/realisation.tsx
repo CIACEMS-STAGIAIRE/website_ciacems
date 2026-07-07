@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@iconify-icon/react';
-import '@/assets/styles/realisation.css';
+import '@/assets/styles/public/realisation.css';
 import { Link, useLocation } from 'react-router-dom';
-import { NavbarBrand } from '../components/Navbar.tsx';
+import { NavbarBrand } from '../../components/Navbar';
 import ImgRealisation from "@/assets/images/img6.png"
-import { Paginator } from '../components/Paginator';
+import { Paginator } from '../../components/Paginator';
+import { api } from '@/api';
 
-const marqueeItems = [
+const DEFAULT_MARQUEE_ITEMS = [
     'React', 'Next.js', 'Flutter', 'Swift', 'Kotlin', 'Node.js',
     'TypeScript', 'Python', 'Figma', 'AWS', 'Vercel', 'Supabase'
 ];
 
-const portfolioProjects = [
+const DEFAULT_PROJECTS = [
     {
         title: 'EcoTrack',
         description: 'Application mobile de suivi écologique avec gamification et challenges communautaires.',
@@ -110,9 +111,48 @@ export function Realisation() {
     const [counters, setCounters] = useState({ projects: 0, clients: 0, awards: 0 });
     const [progressBars, setProgressBars] = useState<{ [key: string]: number }>({});
     const [startIndex, setStartIndex] = useState(0);
-    const [endIndex, setEndIndex] = useState(6); // 6 éléments par défaut (2 lignes de 3)
+    const [endIndex, setEndIndex] = useState(6);
     const [rowsPerPage] = useState(6);
     const location = useLocation();
+
+    const [portfolioProjects, setPortfolioProjects] = useState<any[]>([]);
+    const [marqueeItems, setMarqueeItems] = useState<string[]>([]);
+    const [pageStats, setPageStats] = useState<any[]>([]);
+
+    useEffect(() => {
+        const fetchData = async () => {
+            try {
+                const [dbProjets, dbTechs, dbStats] = await Promise.all([
+                    api.projets.getAll(),
+                    api.technologies.getAll(),
+                    api.statistiques.getAll()
+                ]);
+
+                if (dbProjets.length > 0) {
+                    const mappedProjets = dbProjets.map((p: any) => ({
+                        title: p.nom,
+                        description: p.description,
+                        type: p.type.toLowerCase(),
+                        tags: p.technologies?.map((t: any) => t.technologie.nom) || [],
+                        image: p.image || 'https://picsum.photos/seed/placeholder/600/400.jpg'
+                    }));
+                    setPortfolioProjects(mappedProjets);
+                }
+
+                if (dbTechs.length > 0) {
+                    setMarqueeItems(dbTechs.map((t: any) => t.nom));
+                }
+
+                const mappedStats = dbStats.filter((s: any) => s.page === 'REALISATION');
+                if (mappedStats.length > 0) {
+                    setPageStats(mappedStats);
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        };
+        fetchData();
+    }, []);
 
     useEffect(() => {
         // Reset counters and progress bars when route changes
@@ -171,7 +211,7 @@ export function Realisation() {
                         const value = Math.round(target * eased);
 
                         if (el.dataset.key) {
-                            setCounters(prev => ({ ...prev, [el.dataset.key]: value }));
+                            setCounters(prev => ({ ...prev, [el.dataset.key as string]: value }));
                         }
                         el.textContent = value.toString();
 
@@ -198,7 +238,7 @@ export function Realisation() {
 
                     setTimeout(() => {
                         if (bar.dataset.metric) {
-                            setProgressBars(prev => ({ ...prev, [bar.dataset.metric]: target }));
+                            setProgressBars(prev => ({ ...prev, [bar.dataset.metric as string]: target }));
                         }
                     }, 200);
                     progressObserver.unobserve(bar);
@@ -278,18 +318,32 @@ export function Realisation() {
                                     Des produits digitaux qui repoussent les limites du possible. Web, mobile, design — chaque projet est une pièce unique.
                                 </p>
                                 <div className="realisation-hero-stats">
-                                    <div className="realisation-stat">
-                                        <div className="counter realisation-stat-number" data-target="87" data-key="projects">{counters.projects}</div>
-                                        <div className="realisation-stat-label">Projets</div>
-                                    </div>
-                                    <div className="realisation-stat">
-                                        <div className="counter realisation-stat-number" data-target="42" data-key="clients">{counters.clients}</div>
-                                        <div className="realisation-stat-label">Clients</div>
-                                    </div>
-                                    <div className="realisation-stat">
-                                        <div className="counter realisation-stat-number" data-target="12" data-key="awards">{counters.awards}</div>
-                                        <div className="realisation-stat-label">Awards</div>
-                                    </div>
+                                    {pageStats.length > 0 ? (
+                                        pageStats.slice(0, 3).map((stat: any, index: number) => {
+                                            const key = `stat_${index}`;
+                                            return (
+                                                <div className="realisation-stat" key={key}>
+                                                    <div className="counter realisation-stat-number" data-target={parseInt(stat.chiffre) || 0} data-key={key}>{(counters as any)[key] || 0}</div>
+                                                    <div className="realisation-stat-label">{stat.nom}</div>
+                                                </div>
+                                            );
+                                        })
+                                    ) : (
+                                        <>
+                                            <div className="realisation-stat">
+                                                <div className="counter realisation-stat-number" data-target="87" data-key="projects">{counters.projects}</div>
+                                                <div className="realisation-stat-label">Projets</div>
+                                            </div>
+                                            <div className="realisation-stat">
+                                                <div className="counter realisation-stat-number" data-target="42" data-key="clients">{counters.clients}</div>
+                                                <div className="realisation-stat-label">Clients</div>
+                                            </div>
+                                            <div className="realisation-stat">
+                                                <div className="counter realisation-stat-number" data-target="12" data-key="awards">{counters.awards}</div>
+                                                <div className="realisation-stat-label">Awards</div>
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -302,24 +356,26 @@ export function Realisation() {
             </section>
 
             {/* Marquee Section */}
-            <div className="realisation-marquee">
-                <div className="realisation-marquee-track">
-                    <span className="realisation-marquee-content">
-                        {marqueeItems.map((item, index) => (
-                            <span key={index} className="realisation-marquee-item">
-                                {item}<span className="realisation-marquee-separator">●</span>
-                            </span>
-                        ))}
-                    </span>
-                    <span className="realisation-marquee-content">
-                        {marqueeItems.map((item, index) => (
-                            <span key={`dup-${index}`} className="realisation-marquee-item">
-                                {item}<span className="realisation-marquee-separator">●</span>
-                            </span>
-                        ))}
-                    </span>
+            {marqueeItems.length > 0 && (
+                <div className="realisation-marquee">
+                    <div className="realisation-marquee-track">
+                        <span className="realisation-marquee-content">
+                            {marqueeItems.map((item, index) => (
+                                <span key={index} className="realisation-marquee-item">
+                                    {item}<span className="realisation-marquee-separator">●</span>
+                                </span>
+                            ))}
+                        </span>
+                        <span className="realisation-marquee-content">
+                            {marqueeItems.map((item, index) => (
+                                <span key={`dup-${index}`} className="realisation-marquee-item">
+                                    {item}<span className="realisation-marquee-separator">●</span>
+                                </span>
+                            ))}
+                        </span>
+                    </div>
                 </div>
-            </div>
+            )}
 
             {/* Portfolio Projects Section */}
             <section className="realisation-portfolio">
@@ -331,50 +387,54 @@ export function Realisation() {
                 </div>
 
                 <div className="realisation-portfolio-grid">
-                    {currentProjects.map((project, index) => (
-                        <div
-                            key={index}
-                            className="realisation-portfolio-card reveal"
-                            style={{ transitionDelay: `${index * 100}ms` }}>
-                                
-                            <div className="realisation-portfolio-card-image">
-                                <img src={project.image} alt={project.title} />
-                                <div className="realisation-portfolio-card-overlay">
-                                    <div className="realisation-portfolio-type-badge">
-                                        {project.type === 'mobile' && (
-                                            <>
-                                                <Icon icon="ph:device-mobile" />
-                                                <span>Mobile</span>
-                                            </>
-                                        )}
-                                        {project.type === 'web' && (
-                                            <>
-                                                <Icon icon="ph:globe" />
-                                                <span>Web</span>
-                                            </>
-                                        )}
-                                        {project.type === 'desktop' && (
-                                            <>
-                                                <Icon icon="ph:desktop" />
-                                                <span>Desktop</span>
-                                            </>
-                                        )}
+                    {currentProjects.length > 0 ? (
+                        currentProjects.map((project, index) => (
+                            <div
+                                key={index}
+                                className="realisation-portfolio-card reveal"
+                                style={{ transitionDelay: `${index * 100}ms` }}>
+                                    
+                                <div className="realisation-portfolio-card-image">
+                                    <img src={project.image} alt={project.title} />
+                                    <div className="realisation-portfolio-card-overlay">
+                                        <div className="realisation-portfolio-type-badge">
+                                            {project.type === 'mobile' && (
+                                                <>
+                                                    <Icon icon="ph:device-mobile" />
+                                                    <span>Mobile</span>
+                                                </>
+                                            )}
+                                            {project.type === 'web' && (
+                                                <>
+                                                    <Icon icon="ph:globe" />
+                                                    <span>Web</span>
+                                                </>
+                                            )}
+                                            {project.type === 'desktop' && (
+                                                <>
+                                                    <Icon icon="ph:desktop" />
+                                                    <span>Desktop</span>
+                                                </>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="realisation-portfolio-card-content">
+                                    <h3 className="realisation-portfolio-card-title">{project.title}</h3>
+                                    <p className="realisation-portfolio-card-description">{project.description}</p>
+                                    <div className="realisation-portfolio-card-stack">
+                                        {project.tags.map((tag: string, tagIndex: number) => (
+                                            <span key={tagIndex} className="realisation-portfolio-stack-tag">
+                                                {tag}
+                                            </span>
+                                        ))}
                                     </div>
                                 </div>
                             </div>
-                            <div className="realisation-portfolio-card-content">
-                                <h3 className="realisation-portfolio-card-title">{project.title}</h3>
-                                <p className="realisation-portfolio-card-description">{project.description}</p>
-                                <div className="realisation-portfolio-card-stack">
-                                    {project.tags.map((tag, tagIndex) => (
-                                        <span key={tagIndex} className="realisation-portfolio-stack-tag">
-                                            {tag}
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-                    ))}
+                        ))
+                    ) : (
+                        <div style={{ textAlign: 'center', padding: '4rem', gridColumn: '1 / -1', color: 'var(--text-muted)' }}>Aucune donnée</div>
+                    )}
                 </div>
 
                 {/* Pagination Controls */}

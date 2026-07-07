@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Icon } from '@iconify-icon/react';
-import '@/assets/styles/services.css';
+import '@/assets/styles/public/services.css';
 import heroImage from '@/assets/images/img2.jpg';
 import { Link } from 'react-router-dom';
-import { NavbarBrand } from '../components/Navbar.tsx';
+import { NavbarBrand } from '../../components/Navbar';
+import { api } from '@/api';
 
 
 const marqueeItems = [
@@ -18,7 +19,7 @@ const marqueeItems = [
     'DevOps & CI/CD',
 ];
 
-const services = [
+const DEFAULT_SERVICES = [
     {
         icon: 'hugeicons:audit-01',
         title: 'Audit & Architecture SI',
@@ -108,8 +109,36 @@ const projectTypes = ['Application Web', 'Application Mobile', 'UI/UX Design', '
 export function Services() {
     const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
     const [formMessage, setFormMessage] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
-    const [selectedService, setSelectedService] = useState<typeof services[0] | null>(null);
+    const [selectedService, setSelectedService] = useState<any>(null);
+    const [services, setServices] = useState<any[]>([]);
+    const [stackTechs, setStackTechs] = useState<any[]>([]);
     const pageRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        // Fetch data from API
+        api.services.getAll().then((data) => {
+            if (data && data.length > 0) {
+                const mappedServices = data.map((s: any) => ({
+                    icon: s.image || 'lucide:code',
+                    title: s.nom,
+                    text: s.descriptionBref || s.description.substring(0, 100),
+                    description: s.description,
+                    points: s.tags?.map((t: any) => t.tag.nom) || [],
+                }));
+                setServices(mappedServices);
+            }
+        }).catch(console.error);
+
+        api.technologies.getAll().then((data) => {
+            if (data && data.length > 0) {
+                const mappedTechs = data.map((t: any) => ({
+                    name: t.nom,
+                    icon: t.image || 'lucide:code',
+                }));
+                setStackTechs(mappedTechs);
+            }
+        }).catch(console.error);
+    }, []);
 
     useEffect(() => {
         const root = pageRef.current;
@@ -168,7 +197,7 @@ export function Services() {
         setSelectedTypes((current) => (current.includes(type) ? current.filter((item) => item !== type) : [...current, type]));
     };
 
-    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const form = event.currentTarget;
         const inputs = form.querySelectorAll('input, textarea');
@@ -186,9 +215,22 @@ export function Services() {
             return;
         }
 
-        form.reset();
-        setSelectedTypes([]);
-        setFormMessage({ text: '✓ Message envoyé avec succès !', kind: 'success' });
+        try {
+            const formData = new FormData(form);
+            await api.contactMessages.create({
+                nom: formData.get('name') as string,
+                email: formData.get('email') as string,
+                sujet: selectedTypes.join(', '),
+                message: formData.get('message') as string,
+            });
+
+            form.reset();
+            setSelectedTypes([]);
+            setFormMessage({ text: '✓ Message envoyé avec succès !', kind: 'success' });
+        } catch (error) {
+            console.error('Submit error', error);
+            setFormMessage({ text: 'Erreur lors de l\'envoi du message.', kind: 'error' });
+        }
         window.setTimeout(() => setFormMessage(null), 4000);
     };
 
@@ -294,23 +336,27 @@ export function Services() {
                         </p>
                     </div>
                     <div className="services-card-grid">
-                        {services.map((service) => (
-                            <article className="service-card js-reveal" key={service.title} onClick={() => setSelectedService(service)}>
-                                <div className="service-icon">
-                                    <Icon icon={service.icon} width={22} />
-                                </div>
-                                <h3>{service.title}</h3>
-                                <p>{service.text}</p>
-                                <ul>
-                                    {service.points.map((point) => (
-                                        <li key={point}>
-                                            <Icon icon="lucide:check" width={12} />
-                                            {point}
-                                        </li>
-                                    ))}
-                                </ul>
-                            </article>
-                        ))}
+                        {services.length > 0 ? (
+                            services.map((service) => (
+                                <article className="service-card js-reveal" key={service.title} onClick={() => setSelectedService(service)}>
+                                    <div className="service-icon">
+                                        <Icon icon={service.icon} width={22} />
+                                    </div>
+                                    <h3>{service.title}</h3>
+                                    <p>{service.text}</p>
+                                    <ul>
+                                        {service.points.map((point) => (
+                                            <li key={point}>
+                                                <Icon icon="lucide:check" width={12} />
+                                                {point}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </article>
+                            ))
+                        ) : (
+                            <div style={{ textAlign: 'center', padding: '4rem', gridColumn: '1 / -1', color: 'var(--text-muted)' }}>Aucune donnée</div>
+                        )}
                     </div>
                 </div>
             </section>
@@ -375,12 +421,16 @@ export function Services() {
                         <p>Nous gardons une stack moderne, robuste et pragmatique, choisie selon les contraintes réelles du projet.</p>
                     </div>
                     <div className="stack-grid">
-                        {stack.map((item) => (
-                            <span className="stack-pill js-reveal" key={item.name}>
-                                <Icon icon={item.icon} width={24} height={24} />
-                                {item.name}
-                            </span>
-                        ))}
+                        {stackTechs.length > 0 ? (
+                            stackTechs.map((item) => (
+                                <span className="stack-pill js-reveal" key={item.name}>
+                                    <Icon icon={item.icon} width={24} height={24} />
+                                    {item.name}
+                                </span>
+                            ))
+                        ) : (
+                            <div style={{ textAlign: 'center', padding: '4rem', gridColumn: '1 / -1', color: 'var(--text-muted)' }}>Aucune donnée</div>
+                        )}
                     </div>
                 </div>
             </section>
@@ -440,11 +490,11 @@ export function Services() {
                         <div className="services-form-grid">
                             <label>
                                 <span>Nom</span>
-                                <input name="name" type="text" placeholder="Votre nom" />
+                                <input name="name" type="text" placeholder="Votre nom" required />
                             </label>
                             <label>
                                 <span>Email</span>
-                                <input name="email" type="email" placeholder="votre@email.com" />
+                                <input name="email" type="email" placeholder="votre@email.com" required />
                             </label>
                         </div>
                         <div>
@@ -474,7 +524,7 @@ export function Services() {
                         </label>
                         <label>
                             <span>Message</span>
-                            <textarea name="message" rows={4} placeholder="Décrivez brièvement votre projet..." />
+                            <textarea name="message" rows={4} placeholder="Décrivez brièvement votre projet..." required />
                         </label>
                         <div className="services-form-footer">
                             {formMessage && <div className={`form-message ${formMessage.kind}`}>{formMessage.text}</div>}

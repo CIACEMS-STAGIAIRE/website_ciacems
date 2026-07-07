@@ -1,170 +1,64 @@
 import { useEffect, useState } from 'react';
-import '@/assets/styles/tarifs.css';
+import '@/assets/styles/public/tarifs.css';
 import { Link } from 'react-router-dom';
 import { Icon } from '@iconify-icon/react';
-import { NavbarBrand } from '../components/Navbar';
-
-const pricingPlans = [
-    {
-        id: 1,
-        title: 'Essentiel',
-        category: 'Vitrine',
-        description: 'Un site vitrine professionnel pour lancer votre présence en ligne.',
-        price: '1 500',
-        priceSuffix: 'prix de départ',
-        icon: 'ph:globe-simple',
-        popular: false,
-        features: [
-            { text: 'Jusqu\'à 5 pages', included: true },
-            { text: 'Design responsive', included: true },
-            { text: 'SEO de base', included: true },
-            { text: 'Formulaire de contact', included: true },
-            { text: 'Hébergement 1 an inclus', included: true },
-            { text: 'CMS administrable', included: false },
-            { text: 'Animations avancées', included: false }
-        ]
-    },
-    {
-        id: 2,
-        title: 'Professionnel',
-        category: 'Populaire',
-        description: 'Boutique en ligne complète pour vendre vos produits et services.',
-        price: '3 500',
-        priceSuffix: 'prix de départ',
-        icon: 'ph:storefront',
-        popular: true,
-        features: [
-            { text: 'Pages illimitées', included: true },
-            { text: 'E-commerce complet', included: true },
-            { text: 'Paiement Stripe / PayPal', included: true },
-            { text: 'CMS administrable', included: true },
-            { text: 'SEO avancé', included: true },
-            { text: 'Animations & interactions', included: true },
-            { text: 'Hébergement 1 an inclus', included: true },
-            { text: 'Application mobile', included: false }
-        ]
-    },
-    {
-        id: 3,
-        title: 'Application',
-        category: 'Mobile',
-        description: 'Application native ou cross-platform pour iOS et Android.',
-        price: '5 000',
-        priceSuffix: 'prix de départ',
-        icon: 'ph:device-mobile',
-        popular: false,
-        features: [
-            { text: 'iOS & Android', included: true },
-            { text: 'UI/UX sur mesure', included: true },
-            { text: 'Authentification utilisateur', included: true },
-            { text: 'Push notifications', included: true },
-            { text: 'API & Backend', included: true },
-            { text: 'Publication stores', included: true },
-            { text: 'Fonctionnalités IA', included: false }
-        ]
-    },
-    {
-        id: 4,
-        title: 'Sur Mesure',
-        category: 'Premium',
-        description: 'Solution complète dédiée à vos ambitions les plus ambitieuses.',
-        price: 'Sur',
-        priceSuffix: 'devis personnalisé',
-        icon: 'ph:diamond',
-        popular: false,
-        features: [
-            { text: 'Tout de Professionnel', included: true },
-            { text: 'Architecture dédiée', included: true },
-            { text: 'Intégration IA & IoT', included: true },
-            { text: 'Équipe dédiée', included: true },
-            { text: 'Support prioritaire 24/7', included: true },
-            { text: 'SLA garanti', included: true },
-            { text: 'Évolutions illimitées', included: true }
-        ]
-    }
-];
-
-const addons = [
-    {
-        icon: 'ph:magnifying-glass',
-        price: '+500€',
-        title: 'SEO Avancé',
-        description: 'Audit, optimisation technique, stratégie de contenu et suivi de positionnement.'
-    },
-    {
-        icon: 'ph:paint-brush',
-        price: '+800€',
-        title: 'Identité Visuelle',
-        description: 'Logo, charte graphique, palettes de couleurs et guidelines complète.'
-    },
-    {
-        icon: 'ph:chat-circle-dots',
-        price: '+400€',
-        title: 'Chatbot IA',
-        description: 'Assistant conversationnel intelligent pour le support et la qualification de leads.'
-    },
-    {
-        icon: 'ph:chart-line-up',
-        price: '+600€',
-        title: 'Analytics Pro',
-        description: 'Dashboard sur mesure, tracking avancé, KPIs et rapports automatisés.'
-    },
-    {
-        icon: 'ph:shield-check',
-        price: '+300€',
-        title: 'Sécurité Renforcée',
-        description: 'SSL, firewall, protection DDoS, audit de sécurité et conformité RGPD.'
-    },
-    {
-        icon: 'ph:translate',
-        price: '+350€',
-        title: 'Multilingue',
-        description: 'Interface traduite en 2 à 5 langues avec gestion de contenu localisé.'
-    },
-    {
-        icon: 'ph:rocket-launch',
-        price: '+200€',
-        title: 'Hébergement Premium',
-        description: 'CDN mondial, certificat SSL, sauvegardes quotidiennes et uptime 99.9%.'
-    },
-    {
-        icon: 'ph:graduation-cap',
-        price: '+400€',
-        title: 'Formation',
-        description: 'Sessions de formation pour utiliser et gérer votre projet en toute autonomie.'
-    }
-];
-
-const faqs = [
-    {
-        question: 'Les prix affichés sont-ils des prix fixes ?',
-        answer: 'Les prix indiqués sont des tarifs de départ. Chaque projet est unique, nous ajustons le devis en fonction de la complexité et des fonctionnalités spécifiques. Nous ne facturons jamais de frais cachés — le devis validé est le prix final.'
-    },
-    {
-        question: 'Quels sont les délais de livraison ?',
-        answer: 'Un site vitrine est livré en 2 à 3 semaines, un e-commerce en 4 à 6 semaines et une application mobile en 6 à 10 semaines. Ces délais peuvent varier selon la complexité, mais nous nous engageons sur un planning défini dès le départ.'
-    },
-    {
-        question: 'Comment se passe le paiement ?',
-        answer: 'Nous fonctionnons en 3 étapes : 30% à la signature du devis, 40% à mi-projet lors de la validation de la maquette, et 30% à la livraison. Pour les projets sur mesure, nous proposons des paiements mensuels adaptés à vos besoins.'
-    },
-    {
-        question: 'Que se passe-t-il après la livraison ?',
-        answer: 'Nous offrons 30 jours de support gratuit après la livraison pour corriger tout bug. Au-delà, nous proposons des contrats de maintenance mensuelle pour les mises à jour, la sécurité et l\'ajout de nouvelles fonctionnalités.'
-    },
-    {
-        question: 'Puis-je modifier le périmètre en cours de projet ?',
-        answer: 'Bien sûr. Nous travaillons en méthode agile, ce qui permet d\'ajuster le périmètre à chaque sprint. Les modifications mineures sont incluses. Pour les changements majeurs, nous établissons un avenant au devis avec une estimation transparente.'
-    },
-    {
-        question: 'Proposez-vous de la maintenance ?',
-        answer: 'Oui, nous proposons des forfaits de maintenance à partir de 79€/mois incluant les mises à jour de sécurité, les sauvegardes, le monitoring et des heures de développement pour les évolutions mineures.'
-    }
-];
+import { NavbarBrand } from '../../components/Navbar';
+import { api } from '@/api';
 
 export function Tarifs() {
     const [openFaq, setOpenFaq] = useState<number | null>(null);
     const [priceActive, setPriceActive] = useState(false);
+    const [addons, setAddons] = useState<any[]>([]);
+    const [pricingPlans, setPricingPlans] = useState<any[]>([]);
+    const [faqs, setFaqs] = useState<any[]>([]);
+
+    useEffect(() => {
+        const fetchData = async () => {
+            try {
+                const [dbOptions, dbOffres, dbFaqs] = await Promise.all([
+                    api.options.getAll(),
+                    api.offres.getAll(),
+                    api.faq.getAll()
+                ]);
+
+                if (dbFaqs && dbFaqs.length > 0) {
+                    setFaqs(dbFaqs.map((f: any) => ({
+                        question: f.question,
+                        answer: f.reponse
+                    })));
+                }
+
+                if (dbOptions.length > 0) {
+                    const mappedAddons = dbOptions.map((o: any) => ({
+                        icon: 'ph:puzzle-piece',
+                        price: `+${o.prix}€`,
+                        title: o.nom,
+                        description: o.description
+                    }));
+                    setAddons(mappedAddons);
+                }
+
+                if (dbOffres.length > 0) {
+                    const ICONS = ['ph:globe-simple', 'ph:storefront', 'ph:device-mobile', 'ph:diamond'];
+                    const mappedPlans = dbOffres.map((o: any, idx: number) => ({
+                        id: o.id,
+                        title: o.nom,
+                        category: o.categorie || '',
+                        description: o.description,
+                        price: o.prix ? String(o.prix) : 'Sur',
+                        priceSuffix: o.prixSuffix || 'prix de départ',
+                        icon: ICONS[idx % ICONS.length],
+                        popular: o.populaire || false,
+                        features: o.caracteristiques?.map((c: any) => ({ text: c.texte, included: c.inclus })) || []
+                    }));
+                    setPricingPlans(mappedPlans);
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        };
+        fetchData();
+    }, []);
 
     // FAQ toggle - CSS handles animation
     const toggleFaq = (index: number) => {
@@ -286,59 +180,63 @@ export function Tarifs() {
                     </div>
 
                     <div className="pricing-grid">
-                        {pricingPlans.map((plan, index) => (
-                            <div
-                                key={plan.id}
-                                className={`pricing-card reveal ${plan.popular ? 'featured' : ''} d${index}`}
-                                data-hover>
-                                <div className="pricing-card-header">
-                                    <div className="pricing-icon-wrapper">
-                                        <div className="pricing-icon">
-                                            <Icon icon={plan.icon} width={20} />
+                        {pricingPlans.length > 0 ? (
+                            pricingPlans.map((plan, index) => (
+                                <div
+                                    key={plan.id}
+                                    className={`pricing-card reveal ${plan.popular ? 'featured' : ''} d${index}`}
+                                    data-hover>
+                                    <div className="pricing-card-header">
+                                        <div className="pricing-icon-wrapper">
+                                            <div className="pricing-icon">
+                                                <Icon icon={plan.icon} width={20} />
+                                            </div>
+                                            <span className="pricing-category">{plan.category}</span>
                                         </div>
-                                        <span className="pricing-category">{plan.category}</span>
+                                        {plan.popular && (
+                                            <span className="tag popular-tag">Populaire</span>
+                                        )}
+                                        <h3 className="pricing-title">{plan.title}</h3>
+                                        <p className="pricing-description">{plan.description}</p>
                                     </div>
-                                    {plan.popular && (
-                                        <span className="tag popular-tag">Populaire</span>
-                                    )}
-                                    <h3 className="pricing-title">{plan.title}</h3>
-                                    <p className="pricing-description">{plan.description}</p>
-                                </div>
 
-                                <div className="pricing-price">
-                                    <div className="price-wrapper">
-                                        <span className={`price-value ${priceActive ? 'active' : ''}`}>
-                                            {plan.price}
-                                        </span>
-                                        <span className="price-currency">€</span>
-                                    </div>
-                                    <span className="price-suffix">{plan.priceSuffix}</span>
-                                </div>
-
-                                <div className="pricing-features">
-                                    {plan.features.map((feature, idx) => (
-                                        <div key={idx} className="check-item">
-                                            <Icon
-                                                icon={feature.included ? 'ph:check' : 'ph:x'}
-                                                width={16}
-                                                className={feature.included ? 'text-neutral-500' : 'text-neutral-700'}
-                                            />
-                                            <span className={feature.included ? 'text-neutral-300' : 'text-neutral-600'}>
-                                                {feature.text}
+                                    <div className="pricing-price">
+                                        <div className="price-wrapper">
+                                            <span className={`price-value ${priceActive ? 'active' : ''}`}>
+                                                {plan.price}
                                             </span>
+                                            <span className="price-currency">€</span>
                                         </div>
-                                    ))}
-                                </div>
+                                        <span className="price-suffix">{plan.priceSuffix}</span>
+                                    </div>
 
-                                <Link
-                                    to="/contact"
-                                    className={`magnetic-btn pricing-btn ${plan.popular ? 'pricing-btn-featured' : ''}`}
-                                    data-hover
-                                >
-                                    {plan.id === 4 ? 'Nous contacter' : 'Choisir'}
-                                </Link>
-                            </div>
-                        ))}
+                                    <div className="pricing-features">
+                                        {plan.features.map((feature: any, idx: number) => (
+                                            <div key={idx} className="check-item">
+                                                <Icon
+                                                    icon={feature.included ? 'ph:check' : 'ph:x'}
+                                                    width={16}
+                                                    className={feature.included ? 'text-neutral-500' : 'text-neutral-700'}
+                                                />
+                                                <span className={feature.included ? 'text-neutral-300' : 'text-neutral-600'}>
+                                                    {feature.text}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <Link
+                                        to="/contact"
+                                        className={`magnetic-btn pricing-btn ${plan.popular ? 'pricing-btn-featured' : ''}`}
+                                        data-hover
+                                    >
+                                        {plan.id === 4 ? 'Nous contacter' : 'Choisir'}
+                                    </Link>
+                                </div>
+                            ))
+                        ) : (
+                            <div style={{ textAlign: 'center', padding: '4rem', gridColumn: '1 / -1', color: 'var(--text-muted)' }}>Aucune donnée</div>
+                        )}
                     </div>
                 </div>
             </section>

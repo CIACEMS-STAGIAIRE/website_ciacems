@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '@iconify-icon/react';
-import '@/assets/styles/formations.css';
-import { NavbarBrand } from '../components/Navbar';
-import { Paginator } from '../components/Paginator';
+import '@/assets/styles/public/formations.css';
+import { NavbarBrand } from '../../components/Navbar';
+import { Paginator } from '../../components/Paginator';
+import { api } from '@/api';
 
 interface Formation {
     id: number;
@@ -17,140 +18,7 @@ interface Formation {
     image: string;
 }
 
-const formationsData: Formation[] = [
-    {
-        id: 1,
-        title: 'HTML & CSS Fondamentaux',
-        category: 'web',
-        description: 'Maîtrisez les bases du web : structure sémantique, flexbox, grid et responsive design.',
-        duration: '30h',
-        level: 1,
-        levelLabel: 'Débutant',
-        languages: ['HTML5', 'CSS3', 'Sass'],
-        image: 'https://picsum.photos/seed/html-css-course/800/450.jpg'
-    },
-    {
-        id: 2,
-        title: 'JavaScript Avancé',
-        category: 'web',
-        description: 'ES6+, async/await, closures, prototypage et design patterns modernes.',
-        duration: '50h',
-        level: 3,
-        levelLabel: 'Intermédiaire',
-        languages: ['JavaScript', 'TypeScript', 'Node.js'],
-        image: 'https://picsum.photos/seed/javascript-course/800/450.jpg'
-    },
-    {
-        id: 3,
-        title: 'React & Next.js',
-        category: 'web',
-        description: 'SSR, SSG, API routes, state management et déploiement d\'applications production-ready.',
-        duration: '70h',
-        level: 4,
-        levelLabel: 'Avancé',
-        languages: ['React', 'Next.js', 'TypeScript', 'Tailwind'],
-        image: 'https://picsum.photos/seed/react-nextjs-course/800/450.jpg'
-    },
-    {
-        id: 4,
-        title: 'Flutter Cross-Platform',
-        category: 'mobile',
-        description: 'Créez des applications iOS et Android avec un seul codebase Dart.',
-        duration: '60h',
-        level: 3,
-        levelLabel: 'Intermédiaire',
-        languages: ['Dart', 'Flutter', 'Firebase'],
-        image: 'https://picsum.photos/seed/flutter-mobile-course/800/450.jpg'
-    },
-    {
-        id: 5,
-        title: 'React Native',
-        category: 'mobile',
-        description: 'Développez des apps mobiles natives avec React, Expo et les bridges natifs.',
-        duration: '55h',
-        level: 4,
-        levelLabel: 'Avancé',
-        languages: ['React Native', 'Expo', 'TypeScript'],
-        image: 'https://picsum.photos/seed/react-native-dev/800/450.jpg'
-    },
-    {
-        id: 6,
-        title: 'Swift & iOS Natif',
-        category: 'mobile',
-        description: 'SwiftUI, UIKit, CoreData et publication sur l\'App Store de A à Z.',
-        duration: '80h',
-        level: 5,
-        levelLabel: 'Expert',
-        languages: ['Swift', 'SwiftUI', 'Xcode'],
-        image: 'https://picsum.photos/seed/swift-ios-native/800/450.jpg'
-    },
-    {
-        id: 7,
-        title: 'UI/UX Design',
-        category: 'design',
-        description: 'Design thinking, wireframing, prototypage et tests utilisateurs.',
-        duration: '35h',
-        level: 2,
-        levelLabel: 'Initié',
-        languages: ['Figma', 'Principle', 'Miro'],
-        image: 'https://picsum.photos/seed/uiux-design-course/800/450.jpg'
-    },
-    {
-        id: 8,
-        title: 'Design Systems',
-        category: 'design',
-        description: 'Construisez des systèmes scalables : tokens, composants et documentation vivante.',
-        duration: '45h',
-        level: 4,
-        levelLabel: 'Avancé',
-        languages: ['Figma', 'Storybook', 'Tokens Studio'],
-        image: 'https://picsum.photos/seed/design-system-figma/800/450.jpg'
-    },
-    {
-        id: 9,
-        title: 'Python & Data Science',
-        category: 'data',
-        description: 'Analyse de données, visualisation et statistiques avec l\'écosystème Python.',
-        duration: '65h',
-        level: 3,
-        levelLabel: 'Intermédiaire',
-        languages: ['Python', 'Pandas', 'Matplotlib', 'Jupyter'],
-        image: 'https://picsum.photos/seed/python-data-science/800/450.jpg'
-    },
-    {
-        id: 10,
-        title: 'Machine Learning',
-        category: 'data',
-        description: 'Réseaux de neurones, deep learning, NLP et déploiement de modèles IA.',
-        duration: '90h',
-        level: 5,
-        levelLabel: 'Expert',
-        languages: ['Python', 'TensorFlow', 'PyTorch', 'scikit-learn'],
-        image: 'https://picsum.photos/seed/machine-learning-ai/800/450.jpg'
-    },
-    {
-        id: 11,
-        title: 'DevOps & CI/CD',
-        category: 'devops',
-        description: 'Docker, GitHub Actions, pipelines automatisés et infrastructure as code.',
-        duration: '45h',
-        level: 4,
-        levelLabel: 'Avancé',
-        languages: ['Docker', 'GitHub Actions', 'Terraform'],
-        image: 'https://picsum.photos/seed/devops-cicd-pipeline/800/450.jpg'
-    },
-    {
-        id: 12,
-        title: 'Cloud AWS',
-        category: 'devops',
-        description: 'Architecture cloud, EC2, S3, Lambda, RDS et préparation à la certification.',
-        duration: '75h',
-        level: 5,
-        levelLabel: 'Expert',
-        languages: ['AWS', 'Lambda', 'CloudFormation', 'EC2'],
-        image: 'https://picsum.photos/seed/aws-cloud-cert/800/450.jpg'
-    }
-];
+const DEFAULT_FORMATIONS: Formation[] = [];
 
 const categories = [
     { id: 'all', label: 'Toutes', color: '#ffffff' },
@@ -177,8 +45,54 @@ export function Formations() {
     const [endIndex, setEndIndex] = useState(8); // 8 éléments par défaut (2 lignes de 4)
     const [rowsPerPage] = useState(8);
 
+    const [formationsData, setFormationsData] = useState<Formation[]>([]);
+    const [pageStats, setPageStats] = useState<any[]>([]);
+
     const heroRef = useRef<HTMLDivElement>(null);
     const observerRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+    useEffect(() => {
+        const fetchData = async () => {
+            try {
+                const [dbFormations, dbStats] = await Promise.all([
+                    api.formations.getAll(),
+                    api.statistiques.getAll()
+                ]);
+
+                if (dbFormations.length > 0) {
+                    const mappedFormations = dbFormations.map((f: any) => {
+                        let meta = { duration: '30h', level: 1, levelLabel: 'Débutant', category: 'web', image: 'https://picsum.photos/seed/html-css-course/800/450.jpg' };
+                        try {
+                            if (f.descriptionBref) {
+                                meta = { ...meta, ...JSON.parse(f.descriptionBref) };
+                            }
+                        } catch (e) {}
+
+                        return {
+                            id: f.id,
+                            title: f.titre,
+                            category: meta.category || 'web',
+                            description: f.description,
+                            duration: meta.duration || '30h',
+                            level: meta.level || 1,
+                            levelLabel: meta.levelLabel || 'Débutant',
+                            languages: f.tags?.map((t: any) => t.tag.nom) || [],
+                            image: meta.image || 'https://picsum.photos/seed/html-css-course/800/450.jpg'
+                        };
+                    });
+                    setFormationsData(mappedFormations);
+                }
+
+                const filteredStats = dbStats.filter((s: any) => s.page === 'FORMATION');
+                if (filteredStats.length > 0) {
+                    setPageStats(filteredStats);
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        };
+        fetchData();
+    }, []);
 
     useEffect(() => {
         // Hero observer
@@ -223,11 +137,15 @@ export function Formations() {
                 requestAnimationFrame(animate);
             };
 
-            animateCounter(12, 'formations');
-            animateCounter(5, 'categories');
-            animateCounter(350, 'students');
+            const targetFormations = pageStats.find(s => s.nom.toLowerCase().includes('formation'))?.chiffre || 12;
+            const targetCategories = pageStats.find(s => s.nom.toLowerCase().includes('catégorie'))?.chiffre || 5;
+            const targetStudents = pageStats.find(s => s.nom.toLowerCase().includes('élève') || s.nom.toLowerCase().includes('eleve'))?.chiffre || 350;
+
+            animateCounter(parseInt(targetFormations) || 12, 'formations');
+            animateCounter(parseInt(targetCategories) || 5, 'categories');
+            animateCounter(parseInt(targetStudents) || 350, 'students');
         }
-    }, [isVisible]);
+    }, [isVisible, pageStats]);
 
     useEffect(() => {
         // Reveal observer for all elements
@@ -396,68 +314,72 @@ export function Formations() {
 
                     {/* Course Grid */}
                     <div className="formations-course-grid course-grid">
-                        {currentFormations.map((formation) => {
-                            const config = levelConfig[formation.level as keyof typeof levelConfig];
-                            return (
-                                <div
-                                    key={formation.id}
-                                    ref={el => { observerRefs.current[formation.id + 10] = el }}
-                                    className={`formations-course-card course-card visible-card reveal`}
-                                    data-category={formation.category}
-                                    data-level={formation.level}
-                                >
-                                    <div className="formations-course-image-container course-image-container">
-                                        <img
-                                            src={formation.image}
-                                            alt={formation.title}
-                                            className="formations-course-image course-image"
-                                        />
-                                        <div className="formations-course-image-overlay course-image-overlay"></div>
-                                        <div className="formations-course-badge course-badge">
-                                            <span className="formations-course-tag tag" style={{
-                                                borderColor: `${getCategoryColor(formation.category)}33`,
-                                                background: `${getCategoryColor(formation.category)}11`
-                                            }}>
-                                                {categories.find(c => c.id === formation.category)?.label || formation.category}
-                                            </span>
-                                        </div>
-                                        <div className="formations-course-duration-badge course-duration-badge">
-                                            <Icon icon="ph:clock" className="formations-duration-icon" />
-                                            <span className="formations-duration-text">{formation.duration}</span>
-                                        </div>
-                                    </div>
-                                    <div className="formations-course-content course-content">
-                                        <h3 className="formations-course-title course-title">{formation.title}</h3>
-                                        <p className="formations-course-description course-description">{formation.description}</p>
-                                        <div className="formations-course-languages course-languages">
-                                            {formation.languages.map((lang) => (
-                                                <span key={lang} className="formations-lang-chip lang-chip">{lang}</span>
-                                            ))}
-                                        </div>
-                                        <div className={`formations-level-indicator ${config.class}`}>
-                                            <div className="formations-level-header level-header">
-                                                <span className="formations-level-name level-name">Niveau</span>
-                                                <span className="formations-level-label level-label" style={{ color: config.color }}>
-                                                    {config.label}
+                        {currentFormations.length > 0 ? (
+                            currentFormations.map((formation) => {
+                                const config = levelConfig[formation.level as keyof typeof levelConfig];
+                                return (
+                                    <div
+                                        key={formation.id}
+                                        ref={el => { observerRefs.current[formation.id + 10] = el }}
+                                        className={`formations-course-card course-card visible-card reveal`}
+                                        data-category={formation.category}
+                                        data-level={formation.level}
+                                    >
+                                        <div className="formations-course-image-container course-image-container">
+                                            <img
+                                                src={formation.image}
+                                                alt={formation.title}
+                                                className="formations-course-image course-image"
+                                            />
+                                            <div className="formations-course-image-overlay course-image-overlay"></div>
+                                            <div className="formations-course-badge course-badge">
+                                                <span className="formations-course-tag tag" style={{
+                                                    borderColor: `${getCategoryColor(formation.category)}33`,
+                                                    background: `${getCategoryColor(formation.category)}11`
+                                                }}>
+                                                    {categories.find(c => c.id === formation.category)?.label || formation.category}
                                                 </span>
                                             </div>
-                                            <div className="formations-level-bars level-bars">
-                                                {[1, 2, 3, 4, 5].map((bar) => (
-                                                    <div key={bar} className="formations-level-bar level-bar">
-                                                        <div
-                                                            className={`formations-level-fill level-fill ${bar <= formation.level ? 'active' : ''}`}
-                                                            style={{
-                                                                background: bar <= formation.level ? config.color : 'rgba(255,255,255,0.04)'
-                                                            }}
-                                                        ></div>
-                                                    </div>
+                                            <div className="formations-course-duration-badge course-duration-badge">
+                                                <Icon icon="ph:clock" className="formations-duration-icon" />
+                                                <span className="formations-duration-text">{formation.duration}</span>
+                                            </div>
+                                        </div>
+                                        <div className="formations-course-content course-content">
+                                            <h3 className="formations-course-title course-title">{formation.title}</h3>
+                                            <p className="formations-course-description course-description">{formation.description}</p>
+                                            <div className="formations-course-languages course-languages">
+                                                {formation.languages.map((lang) => (
+                                                    <span key={lang} className="formations-lang-chip lang-chip">{lang}</span>
                                                 ))}
+                                            </div>
+                                            <div className={`formations-level-indicator ${config.class}`}>
+                                                <div className="formations-level-header level-header">
+                                                    <span className="formations-level-name level-name">Niveau</span>
+                                                    <span className="formations-level-label level-label" style={{ color: config.color }}>
+                                                        {config.label}
+                                                    </span>
+                                                </div>
+                                                <div className="formations-level-bars level-bars">
+                                                    {[1, 2, 3, 4, 5].map((bar) => (
+                                                        <div key={bar} className="formations-level-bar level-bar">
+                                                            <div
+                                                                className={`formations-level-fill level-fill ${bar <= formation.level ? 'active' : ''}`}
+                                                                style={{
+                                                                    background: bar <= formation.level ? config.color : 'rgba(255,255,255,0.04)'
+                                                                }}
+                                                            ></div>
+                                                        </div>
+                                                    ))}
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
-                                </div>
-                            );
-                        })}
+                                );
+                            })
+                        ) : (
+                            <div style={{ textAlign: 'center', padding: '4rem', gridColumn: '1 / -1', color: 'var(--text-muted)' }}>Aucune donnée</div>
+                        )}
                     </div>
 
                     {/* Pagination Controls */}
