@@ -1,0 +1,2 @@
+<script setup lang="ts">defineProps<{number:string,eyebrow:string,title:string,accent:string,description:string}>()</script>
+<template><section class="page-intro wrap"><p class="eyebrow reveal"><span></span>{{number}} / {{eyebrow}}</p><div class="intro-grid"><h1 class="reveal">{{title}}<br><em>{{accent}}</em></h1><p class="reveal">{{description}}</p></div><div class="section-rule line-draw"></div></section></template>

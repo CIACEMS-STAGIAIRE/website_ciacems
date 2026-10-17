@@ -1,0 +1,1 @@
+<template><section class="wrap section not-found"><p class="eyebrow">404 / Page introuvable</p><h1>Reprenons<br><em>le bon chemin.</em></h1><p>Cette page n’existe pas ou a changé d’adresse.</p><RouterLink to="/" class="button gold">Revenir à l’accueil ↗</RouterLink></section></template>
