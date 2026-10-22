@@ -1,1 +1,0 @@
-copy .env.temp .env
