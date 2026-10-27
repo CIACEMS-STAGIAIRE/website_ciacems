@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import PageIntro from '../components/PageIntro.vue'
 import CallToAction from '../components/CallToAction.vue'
 import SchoolCatalog from '../components/SchoolCatalog.vue'
-import { tracks } from '../content'
+import FdfpBadge from '../components/FdfpBadge.vue'
+import { fdfp, tracks } from '../content'
 import { useReveal } from '../composables/useReveal'
 
 useReveal()
@@ -38,6 +39,20 @@ function onParcoursKey(event: KeyboardEvent, index: number) {
 
 <template>
   <PageIntro number="04" eyebrow="Formation & accompagnement" title="Apprendre à construire." accent="D’abord, apprendre à penser." description="Trois parcours : entreprises, étudiants et jeunes diplômés. Pour les établissements privés, le catalogue 2026-2027 forme les équipes à l’intelligence artificielle, dans leurs murs." />
+
+  <section class="wrap fdfp-section" aria-labelledby="fdfp-title">
+    <div class="fdfp-copy reveal">
+      <FdfpBadge />
+      <h2 id="fdfp-title">Des formations éligibles au financement du FDFP.</h2>
+      <p>CIACEMS est un opérateur de formation habilité par le Fonds de Développement de la Formation Professionnelle. Les formations destinées à vos équipes peuvent ainsi être présentées au financement du FDFP, selon les dispositifs auxquels votre entreprise a accès, par exemple le plan de formation.</p>
+      <RouterLink :to="{ path: '/contact', query: { sujet: 'Formation éligible au financement FDFP' } }" class="text-link">Monter un projet de formation avec nous <span aria-hidden="true">↗</span></RouterLink>
+    </div>
+    <div class="fdfp-domains reveal">
+      <p class="track-label">Domaines d’habilitation</p>
+      <ul><li v-for="d in fdfp.domains" :key="d">{{ d }}</li></ul>
+      <a :href="fdfp.url" class="text-link" target="_blank" rel="noopener">Consulter la liste officielle du FDFP <span aria-hidden="true">↗</span><span class="sr-only">(nouvel onglet)</span></a>
+    </div>
+  </section>
 
   <section class="wrap section catalog-page">
     <div class="track-tabs parcours-tabs" role="tablist" aria-label="Parcours de formation">

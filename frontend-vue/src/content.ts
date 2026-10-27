@@ -74,5 +74,10 @@ export const subscriptions = [
  {name:'Premium',price:85000,features:['Support complet','Nouvelles fonctionnalités','Optimisations','Conseil stratégique']},
  {name:'IA Premium',price:120000,features:['Maintenance IA','Mise à jour des modèles','Optimisation continue','Support expert IA']}
 ]
+// Listed on the FDFP register as of 2026-10-14 (consulted 2026-10-27).
+export const fdfp = {
+ url: 'https://fdfp.ci/liste-des-operateurs-de-formation-habilites/',
+ domains: ['Management, gestion d’entreprise et entrepreneuriat','Spécialités plurivalentes de l’informatique','Spécialités plurivalentes des échanges et de la gestion']
+}
 export const contact = { email: 'itciacems@gmail.com', whatsapp: '+2250797969394', whatsappDisplay: '+225 07 97 96 93 94', whatsappUrl: 'https://wa.me/2250797969394', phoneUrl: 'tel:+2250797969394', address: 'Cocody Angré 8ème tranche, Cité Ève', location: 'Abidjan, Côte d’Ivoire', mapUrl: 'https://share.google/7VaPWzhqin2zY3qqh', mapEmbed: 'https://www.google.com/maps?q=CIACEMS%20%28Cabinet%20d%27Ingenierie%20Avanc%C3%A9e%20et%20de%20Conception%20d%27Environnements%20Multiservices%20S%C3%A9curis%C3%A9s%29%2C%20Cocody%20Angr%C3%A9%2C%20Abidjan&output=embed' }
 export const money = (value: number) => new Intl.NumberFormat('fr-CI').format(value)

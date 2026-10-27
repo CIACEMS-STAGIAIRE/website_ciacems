@@ -340,3 +340,24 @@
 .footer-contact a:hover{color:var(--gold)}
 .footer-contact a[href^="tel:"]{white-space:nowrap}
 @media(max-width:600px){.footer-main>div:nth-child(3){grid-column:1/-1}}
+.fdfp-badge{display:inline-flex;align-items:center;gap:14px;padding:6px 16px 6px 6px;border:1px solid #e8a82080;border-left:3px solid var(--gold);border-radius:5px;background:#e8a82012;color:#f2f1ed;line-height:1.25;transition:border-color .2s,background .2s}
+.fdfp-badge:hover{border-color:var(--gold);background:#e8a82022}
+.fdfp-logo{flex:none;display:block;background:#fff;border-radius:3px;padding:5px 8px}
+.fdfp-logo img{display:block;height:44px;width:auto}
+.fdfp-text{display:flex;flex-direction:column;gap:2px;font-size:12.5px;font-weight:500;letter-spacing:.02em;color:#c9d0d7}
+.fdfp-text strong{font-size:15px;font-weight:700;letter-spacing:.04em;color:#f2f1ed}
+.expertise-fdfp{margin:4px 0 22px;align-self:flex-start}
+.footer-fdfp{margin-top:22px}
+.footer-main>div>a.footer-fdfp{display:inline-flex;margin-bottom:0;font-size:inherit}
+.track-fdfp{margin-top:14px;font-size:15px;padding-left:12px;border-left:2px solid var(--gold)}
+.track-fdfp a{color:#f2f1ed;font-weight:600;text-decoration:underline;text-decoration-color:#e8a82099;text-underline-offset:3px}
+.track-fdfp a:hover{color:var(--gold)}
+.fdfp-section{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:48px;align-items:start;padding:48px 56px;margin-top:10px;border:1px solid var(--line);border-radius:6px;background:linear-gradient(135deg,#171f2b,#13171d)}
+.fdfp-copy h2{font-size:clamp(28px,2.8vw,40px);margin-top:24px}
+.fdfp-copy p{margin-top:18px;max-width:620px}
+.fdfp-copy .text-link,.fdfp-domains .text-link{margin-top:22px}
+.fdfp-domains ul{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.fdfp-domains li{font-size:16px;line-height:1.5;color:#d3d9df;padding-left:22px;position:relative}
+.fdfp-domains li:before{content:'';position:absolute;left:2px;top:.45em;width:9px;height:5px;border-left:1.5px solid var(--gold);border-bottom:1.5px solid var(--gold);transform:rotate(-45deg)}
+@media(max-width:900px){.fdfp-section{grid-template-columns:1fr;gap:30px;padding:32px}}
+@media(max-width:600px){.fdfp-section{padding:24px 20px}}

@@ -5,6 +5,7 @@ import CallToAction from '../components/CallToAction.vue'
 import DocumentDemo from '../components/DocumentDemo.vue'
 import StatsBand from '../components/StatsBand.vue'
 import WorkCarousel from '../components/WorkCarousel.vue'
+import FdfpBadge from '../components/FdfpBadge.vue'
 import { aiUses, commitments, expertises, method, principles, tracks } from '../content'
 import { catalogModules } from '../schoolCatalog'
 import { useReveal } from '../composables/useReveal'
@@ -67,6 +68,7 @@ useReveal()
         <ul class="expertise-services">
           <li v-for="service in item.services" :key="service">{{ service }}</li>
         </ul>
+        <FdfpBadge v-if="item.id === 'formation'" class="expertise-fdfp" />
         <a v-if="item.link.to.startsWith('#')" :href="item.link.to" class="text-link">{{ item.link.label }} <span aria-hidden="true">↓</span></a>
         <RouterLink v-else :to="item.link.to" class="text-link">{{ item.link.label }} <span aria-hidden="true">↗</span></RouterLink>
       </article>
@@ -165,6 +167,7 @@ useReveal()
         <ul><li v-for="skill in item.skills" :key="skill">{{ skill }}</li></ul>
         <p class="track-label">Exemple</p>
         <p>{{ item.example }}</p>
+        <p v-if="item.audience === 'Entreprises'" class="track-fdfp"><RouterLink to="/formations#fdfp-title">Éligible au financement FDFP</RouterLink>, CIACEMS étant opérateur de formation habilité.</p>
         <RouterLink :to="{ path: '/contact', query: { sujet: item.title } }" class="text-link">Échanger sur ce parcours <span aria-hidden="true">↗</span></RouterLink>
       </article>
     </div>
