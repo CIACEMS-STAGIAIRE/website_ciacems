@@ -29,12 +29,12 @@ Référence : `CIACEMS-STAGIAIRE/website_ciacems`, branche `frontend`, commit `8
 - Positionnement, manifeste, trois offres, méthode, parcours et charte repris et reformulés depuis `Accueil.tsx`.
 - Les réalisations et tarifs du frontend React sont alimentés par une API ; son seed ne fournit pas de contenu commercial. Les exemples EcoTrack/DataViz et témoignages génériques ne sont donc pas repris.
 - Complément depuis la version publique de `https://ciacems.net/`, consultée le 17 octobre 2026 : neuf réalisations et captures, forfaits Starter / Professional / IA Premium / Enterprise et quatre abonnements. Prix présentés comme prix de départ à préciser au devis.
-- Le contact institutionnel `info@ciacems.net` provient du pied de page publié. Les téléphones contradictoires et le numéro provisoire du dépôt sont omis.
+- Contact communiqué par CIACEMS : `itciacems@gmail.com` et WhatsApp `+225 07 97 96 93 94` (lien `https://wa.me/2250797969394`), adresse Cocody Angré 8ème tranche, Cité Ève (Abidjan). La carte de la page Contact est une intégration Google Maps de la fiche CIACEMS.
 - Les données publiques sont centralisées dans `src/content.ts`. La page Formations est connectée à l’API Django ; aucun calendrier de session n’est inventé.
 
 ## Contact et backend existant
 
-Sans configuration, le formulaire prépare un email adressé à `info@ciacems.net` dans la messagerie du visiteur. Il n'affiche jamais un succès de transmission : le visiteur doit envoyer l'email lui-même. Ses champs restent conservés, avec une option de copie.
+Sans configuration, le formulaire prépare un email adressé à `itciacems@gmail.com` dans la messagerie du visiteur. Il n'affiche jamais un succès de transmission : le visiteur doit envoyer l'email lui-même. Ses champs restent conservés, avec une option de copie.
 
 Pour utiliser le backend NestJS existant, définir à la construction :
 
