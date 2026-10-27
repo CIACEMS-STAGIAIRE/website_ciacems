@@ -321,3 +321,22 @@
 .footer-map iframe{display:block;width:100%;height:190px;border:1px solid var(--line);border-radius:6px;background:#171c24;margin-bottom:12px}
 @media(max-width:1150px){.footer-main{grid-template-columns:1fr 1fr;gap:40px}}
 @media(max-width:600px){.footer-map{grid-column:1/-1}.footer-map iframe{height:220px}}
+.contact-icon{flex:none;display:block}
+.contact-list{list-style:none;padding:0;gap:22px}
+.contact-list li{display:flex;gap:16px;align-items:flex-start}
+.contact-list li>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.contact-list small{margin-top:0;text-transform:uppercase}
+.contact-list a{overflow-wrap:anywhere}
+.contact-list p{line-height:1.6}
+.contact-list li>div>a+a,.contact-list p+a{font-size:15px;color:var(--muted)}
+.contact-badge{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:#182230;color:var(--gold)}
+.contact-badge.whatsapp{color:#25d366}
+.footer-main>div{min-width:0}
+.footer-contact{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:12px}
+.footer-contact li{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.5;color:var(--muted)}
+.footer-contact .contact-icon{width:18px;height:18px;margin-top:2px;color:var(--gold)}
+.footer-contact li:nth-child(3) .contact-icon{color:#25d366}
+.footer-contact a{color:#f2f1ed;overflow-wrap:anywhere;transition:color .2s}
+.footer-contact a:hover{color:var(--gold)}
+.footer-contact a[href^="tel:"]{white-space:nowrap}
+@media(max-width:600px){.footer-main>div:nth-child(3){grid-column:1/-1}}
