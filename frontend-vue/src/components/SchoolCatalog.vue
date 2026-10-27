@@ -1,7 +1,54 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { money } from '../content'
 import { catalogEngagements, catalogFamilies, catalogGains, catalogGroups, catalogModules, catalogPacks, cataloguePdf, plaquettePdf, type CatalogFamily } from '../schoolCatalog'
+import { downloadCatalogue, listPublicFormations, type PublicFormation } from '../services/formations'
+
+const catalogueFile = cataloguePdf.split('/').pop() ?? ''
+const plaquetteFile = plaquettePdf.split('/').pop() ?? ''
+const documents = ref<{ catalogue: PublicFormation | null; plaquette: PublicFormation | null }>({ catalogue: null, plaquette: null })
+const loadingDocs = ref(true)
+const docsError = ref('')
+const downloading = ref<'catalogue' | 'plaquette' | null>(null)
+const downloadError = ref('')
+let catalogueRequest: AbortController | null = null
+
+function matchDocument(items: PublicFormation[], fileName: string) {
+  const target = fileName.toLowerCase()
+  return items.find(item => item.catalogue?.nom.toLowerCase() === target) ?? null
+}
+
+onMounted(async () => {
+  catalogueRequest = new AbortController()
+  try {
+    const items = await listPublicFormations(catalogueRequest.signal)
+    documents.value = {
+      catalogue: matchDocument(items, catalogueFile),
+      plaquette: matchDocument(items, plaquetteFile),
+    }
+  } catch (err) {
+    if (catalogueRequest.signal.aborted) return
+    docsError.value = err instanceof Error ? err.message : 'Le catalogue est momentanément inaccessible.'
+  } finally {
+    if (!catalogueRequest.signal.aborted) loadingDocs.value = false
+  }
+})
+
+onBeforeUnmount(() => catalogueRequest?.abort())
+
+async function download(kind: 'catalogue' | 'plaquette') {
+  const formation = documents.value[kind]
+  if (!formation || downloading.value) return
+  downloading.value = kind
+  downloadError.value = ''
+  try {
+    await downloadCatalogue(formation)
+  } catch (err) {
+    downloadError.value = err instanceof Error ? err.message : 'Le téléchargement a échoué. Veuillez réessayer.'
+  } finally {
+    downloading.value = null
+  }
+}
 
 const family = ref<CatalogFamily | 'tous'>('tous')
 const query = ref('')
@@ -26,8 +73,11 @@ const subject = (title: string) => ({ path: '/contact', query: { sujet: title } 
         <p>Vingt formations pour les enseignants et les personnels administratifs des établissements privés du secondaire général, technique et professionnel. Intra-établissement, sur le smartphone de chacun, adossées aux référentiels de la DPFC.</p>
       </div>
       <div class="catalog-downloads">
-        <a class="button gold" :href="cataloguePdf" download>Télécharger le catalogue <span>↓</span></a>
-        <a class="button outline" :href="plaquettePdf" download>Télécharger la plaquette <span>↓</span></a>
+        <button v-if="documents.catalogue || loadingDocs || docsError" type="button" class="button gold" :disabled="!documents.catalogue || downloading !== null" :aria-busy="downloading === 'catalogue'" @click="download('catalogue')">{{ downloading === 'catalogue' ? 'Téléchargement…' : 'Télécharger le catalogue' }} <span>↓</span></button>
+        <p v-else class="catalogue-unavailable">Catalogue bientôt disponible</p>
+        <button v-if="documents.plaquette || loadingDocs || docsError" type="button" class="button outline" :disabled="!documents.plaquette || downloading !== null" :aria-busy="downloading === 'plaquette'" @click="download('plaquette')">{{ downloading === 'plaquette' ? 'Téléchargement…' : 'Télécharger la plaquette' }} <span>↓</span></button>
+        <p v-else class="catalogue-unavailable">Plaquette bientôt disponible</p>
+        <p v-if="downloadError || docsError" class="catalogue-error" role="alert">{{ downloadError || docsError }}</p>
         <p class="mono">PDF officiel · 20 modules · groupes de 20</p>
       </div>
     </div>
@@ -159,9 +209,12 @@ const subject = (title: string) => ({ path: '/contact', query: { sujet: title } 
     </section>
 
     <div class="catalog-end">
-      <a class="button outline" :href="cataloguePdf" download>Catalogue complet en PDF <span>↓</span></a>
-      <a class="button outline" :href="plaquettePdf" download>Plaquette 4 pages <span>↓</span></a>
+      <button v-if="documents.catalogue || loadingDocs || docsError" type="button" class="button outline" :disabled="!documents.catalogue || downloading !== null" :aria-busy="downloading === 'catalogue'" @click="download('catalogue')">{{ downloading === 'catalogue' ? 'Téléchargement…' : 'Catalogue complet en PDF' }} <span>↓</span></button>
+      <p v-else class="catalogue-unavailable">Catalogue bientôt disponible</p>
+      <button v-if="documents.plaquette || loadingDocs || docsError" type="button" class="button outline" :disabled="!documents.plaquette || downloading !== null" :aria-busy="downloading === 'plaquette'" @click="download('plaquette')">{{ downloading === 'plaquette' ? 'Téléchargement…' : 'Plaquette 4 pages' }} <span>↓</span></button>
+      <p v-else class="catalogue-unavailable">Plaquette bientôt disponible</p>
       <RouterLink class="button gold" :to="subject('Catalogue formations IA — établissements scolaires')">Demander un diagnostic ↗</RouterLink>
+      <p v-if="downloadError" class="catalogue-error" role="alert">{{ downloadError }}</p>
     </div>
   </div>
 </template>

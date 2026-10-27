@@ -17,6 +17,19 @@ export interface PublicFormationsPage {
 // Separate from VITE_API_URL, which configures the existing contact API.
 const base = (import.meta.env.VITE_FORMATIONS_API_URL || '/api').replace(/\/+$/, '')
 
+export async function listPublicFormations(signal?: AbortSignal): Promise<PublicFormation[]> {
+  const items: PublicFormation[] = []
+  let page = 1
+  let totalPages = 1
+  do {
+    const result = await getFormations(page, signal)
+    items.push(...result.items)
+    totalPages = result.total_pages
+    page += 1
+  } while (page <= totalPages && page <= 20)
+  return items
+}
+
 export async function getFormations(page = 1, signal?: AbortSignal): Promise<PublicFormationsPage> {
   const response = await fetch(`${base}/public/formations/?page=${page}&page_size=12`, {
     signal, credentials: 'omit', headers: { Accept: 'application/json' }, cache: 'no-store',
