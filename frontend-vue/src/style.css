@@ -120,6 +120,14 @@
 .scene-fallback.schema span{position:static;display:flex;align-items:center;justify-content:center;min-height:64px;border:1px solid rgba(74,142,196,.55);border-radius:2px;font-family:var(--font-sans);font-size:15px;letter-spacing:.08em;color:#c5d0da}
 .scene-fallback.schema span:last-child{border-color:rgba(232,168,32,.75);grid-column:1 / -1}
 /* Accueil : typographie Geist et sections */
+.nav-wrap{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);justify-content:stretch;align-items:center}
+.brand{justify-self:start}
+.desktop-nav{justify-self:center;grid-column:2}
+.header-end{justify-self:end;grid-column:3;display:flex;align-items:center;gap:12px;flex-shrink:0}
+@media(max-width:900px){.nav-wrap{grid-template-columns:1fr auto}.desktop-nav{display:none}.brand{grid-column:1}.header-end{grid-column:2}}
+.theme-toggle{display:inline-flex;align-items:center;justify-content:center;width:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:3px;background:transparent;color:var(--blue);flex-shrink:0}
+.theme-toggle:hover{border-color:var(--blue)}
+.theme-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .eyebrow{font-size:13px;letter-spacing:.08em}
 .section-heading .eyebrow{margin-bottom:18px}

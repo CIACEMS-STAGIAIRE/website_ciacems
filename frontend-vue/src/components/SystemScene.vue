@@ -47,6 +47,7 @@ onMounted(async () => {
   }
   const narrow = () => el.getBoundingClientRect().width < 520
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, narrow() ? 1.25 : 1.5))
+  renderer.setClearColor(0x000000, 0)
   renderer.domElement.style.pointerEvents = 'none'
   renderer.domElement.style.touchAction = 'pan-y'
   el.appendChild(renderer.domElement)
@@ -56,10 +57,17 @@ onMounted(async () => {
   const system = new THREE.Group()
   scene.add(system)
 
-  const blue = 0x4a8ec4
-  const gold = 0xe8a820
-  const navy = 0x1a5684
-  const panel = 0x22689c
+  function sceneThemeLight() {
+    const forced = document.documentElement.dataset.theme
+    if (forced === 'light') return true
+    if (forced === 'dark') return false
+    return window.matchMedia('(prefers-color-scheme: light)').matches
+  }
+  const lightScene = sceneThemeLight()
+  const blue = lightScene ? 0x2880c0 : 0x4a8ec4
+  const gold = lightScene ? 0xe8a800 : 0xe8a820
+  const navy = lightScene ? 0x1a5684 : 0x1a5684
+  const panel = lightScene ? 0x2a78a8 : 0x22689c
   const materials: InstanceType<typeof THREE.Material>[] = []
   const geometries: InstanceType<typeof THREE.BufferGeometry>[] = []
 

@@ -1,0 +1,88 @@
+/* Services, Formations, catalogue — mode clair */
+html[data-theme="light"] .method-band { background: #eaf0f7; color: var(--text); }
+html[data-theme="light"] .method-band .eyebrow { color: var(--muted); }
+html[data-theme="light"] .method-band h2 { color: var(--text); }
+html[data-theme="light"] .method-band h2 em { color: #c88700; }
+html[data-theme="light"] .method-step h3 { color: var(--text); }
+html[data-theme="light"] .method-band .capability-grid h3 { color: var(--text); }
+html[data-theme="light"] .method-step p { color: var(--muted); }
+html[data-theme="light"] .method-band .capability-grid p { color: var(--muted); }
+html[data-theme="light"] .step-line { border-top-color: var(--line); }
+html[data-theme="light"] .capability-grid > article { background: var(--surface); }
+html[data-theme="light"] .capabilities .capability-grid p { color: var(--muted); }
+html[data-theme="light"] .service-detail p { color: var(--muted); }
+html[data-theme="light"] .tags > span { color: var(--muted); background: var(--surface); }
+html[data-theme="light"] .catalog-pack-grid article { background: var(--surface); }
+html[data-theme="light"] .catalog-pack-grid article.highlight { background: rgba(40, 128, 192, 0.08); border-color: rgba(200, 135, 0, 0.45); }
+html[data-theme="light"] .catalog-pack-content { color: var(--muted); }
+html[data-theme="light"] .catalog-title strong { color: var(--text); }
+html[data-theme="light"] .catalog-title small { color: var(--muted); }
+html[data-theme="light"] .catalog-hours { color: var(--muted); }
+html[data-theme="light"] .catalog-price small { color: var(--muted); }
+html[data-theme="light"] .catalog-stats span { color: var(--muted); }
+html[data-theme="light"] .catalog-search { color: var(--muted); }
+html[data-theme="light"] .catalog-search input { background: var(--surface); color: var(--text); border-color: rgba(40, 128, 192, 0.25); }
+html[data-theme="light"] .catalog-downloads .mono { color: var(--muted); }
+html[data-theme="light"] .catalogue-unavailable { color: var(--muted); }
+html[data-theme="light"] .catalog-why { color: var(--muted); }
+html[data-theme="light"] .catalog-body li { color: var(--muted); }
+html[data-theme="light"] .catalog-gains th { color: var(--muted); }
+html[data-theme="light"] .catalog-gains td { color: var(--muted); }
+html[data-theme="light"] .catalog-gains thead th { color: var(--muted); }
+html[data-theme="light"] .catalog-gains caption { color: var(--muted); }
+html[data-theme="light"] .catalog-after li { color: var(--muted); }
+html[data-theme="light"] .catalog-engagements p { color: var(--muted); }
+html[data-theme="light"] .catalog-heading p:not(.eyebrow):not(.mono) { color: var(--muted); }
+html[data-theme="light"] .catalog-group > header p:not(.eyebrow) { color: var(--muted); }
+html[data-theme="light"] .training-number { color: rgba(40, 128, 192, 0.22); }
+html[data-theme="light"] .track-tabs button { color: var(--muted); }
+html[data-theme="light"] .track-tabs button[aria-selected="true"] { color: #8a5a00; }
+html[data-theme="light"] .cible-switch button { color: var(--muted); }
+html[data-theme="light"] .cible-switch button[aria-selected="true"] { color: var(--text); background: rgba(40, 128, 192, 0.1); }
+html[data-theme="light"] .pricing-card li { color: var(--muted); }
+html[data-theme="light"] .method-band .capability-grid .mono { color: #c88700; }
+
+@media (prefers-color-scheme: light) {
+  html:not([data-theme="dark"]) .method-band { background: #eaf0f7; color: var(--text); }
+  html:not([data-theme="dark"]) .method-band .eyebrow { color: var(--muted); }
+  html:not([data-theme="dark"]) .method-band h2 { color: var(--text); }
+  html:not([data-theme="dark"]) .method-band h2 em { color: #c88700; }
+  html:not([data-theme="dark"]) .method-step h3 { color: var(--text); }
+  html:not([data-theme="dark"]) .method-band .capability-grid h3 { color: var(--text); }
+  html:not([data-theme="dark"]) .method-step p { color: var(--muted); }
+  html:not([data-theme="dark"]) .method-band .capability-grid p { color: var(--muted); }
+  html:not([data-theme="dark"]) .step-line { border-top-color: var(--line); }
+  html:not([data-theme="dark"]) .capability-grid > article { background: var(--surface); }
+  html:not([data-theme="dark"]) .capabilities .capability-grid p { color: var(--muted); }
+  html:not([data-theme="dark"]) .service-detail p { color: var(--muted); }
+  html:not([data-theme="dark"]) .tags > span { color: var(--muted); background: var(--surface); }
+  html:not([data-theme="dark"]) .catalog-pack-grid article { background: var(--surface); }
+  html:not([data-theme="dark"]) .catalog-pack-grid article.highlight { background: rgba(40, 128, 192, 0.08); border-color: rgba(200, 135, 0, 0.45); }
+  html:not([data-theme="dark"]) .catalog-pack-content { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-title strong { color: var(--text); }
+  html:not([data-theme="dark"]) .catalog-title small { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-hours { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-price small { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-stats span { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-search { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-search input { background: var(--surface); color: var(--text); border-color: rgba(40, 128, 192, 0.25); }
+  html:not([data-theme="dark"]) .catalog-downloads .mono { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalogue-unavailable { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-why { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-body li { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-gains th { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-gains td { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-gains thead th { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-gains caption { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-after li { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-engagements p { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-heading p:not(.eyebrow):not(.mono) { color: var(--muted); }
+  html:not([data-theme="dark"]) .catalog-group > header p:not(.eyebrow) { color: var(--muted); }
+  html:not([data-theme="dark"]) .training-number { color: rgba(40, 128, 192, 0.22); }
+  html:not([data-theme="dark"]) .track-tabs button { color: var(--muted); }
+  html:not([data-theme="dark"]) .track-tabs button[aria-selected="true"] { color: #8a5a00; }
+  html:not([data-theme="dark"]) .cible-switch button { color: var(--muted); }
+  html:not([data-theme="dark"]) .cible-switch button[aria-selected="true"] { color: var(--text); background: rgba(40, 128, 192, 0.1); }
+  html:not([data-theme="dark"]) .pricing-card li { color: var(--muted); }
+  html:not([data-theme="dark"]) .method-band .capability-grid .mono { color: #c88700; }
+}
