@@ -19,7 +19,7 @@ useReveal()
     </div>
     <div class="hero-grid">
       <div class="hero-copy">
-        <h1 id="hero-title" class="reveal">Nous ne vendons<br>pas du <span class="blue">code.</span><br>Nous créons<br><em>vos systèmes.</em></h1>
+        <h1 id="hero-title" class="reveal">Nous ne vendons<br>pas du <span class="blue">code.</span><br>Nous construisons<br><em>vos systèmes.</em></h1>
         <p class="hero-description reveal">Nous concevons, développons et intégrons des logiciels et des infrastructures adaptés à vos usages et à vos contraintes, de l’analyse du besoin jusqu’à la mise en service et la formation de vos équipes.</p>
         <div class="hero-actions reveal">
           <RouterLink to="/services" class="button gold">Explorer nos expertises <span aria-hidden="true">↗</span></RouterLink>
