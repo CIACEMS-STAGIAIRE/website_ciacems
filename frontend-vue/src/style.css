@@ -120,6 +120,14 @@
 .scene-fallback.schema span{position:static;display:flex;align-items:center;justify-content:center;min-height:64px;border:1px solid rgba(74,142,196,.55);border-radius:2px;font-family:var(--font-sans);font-size:15px;letter-spacing:.08em;color:#c5d0da}
 .scene-fallback.schema span:last-child{border-color:rgba(232,168,32,.75);grid-column:1 / -1}
 /* Accueil : typographie Geist et sections */
+.nav-wrap{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);justify-content:stretch;align-items:center}
+.brand{justify-self:start}
+.desktop-nav{justify-self:center;grid-column:2}
+.header-end{justify-self:end;grid-column:3;display:flex;align-items:center;gap:12px;flex-shrink:0}
+@media(max-width:900px){.nav-wrap{grid-template-columns:1fr auto}.desktop-nav{display:none}.brand{grid-column:1}.header-end{grid-column:2}}
+.theme-toggle{display:inline-flex;align-items:center;justify-content:center;width:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:3px;background:transparent;color:var(--blue);flex-shrink:0}
+.theme-toggle:hover{border-color:var(--blue)}
+.theme-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .eyebrow{font-size:13px;letter-spacing:.08em}
 .section-heading .eyebrow{margin-bottom:18px}
@@ -329,6 +337,12 @@
 .contact-list a{overflow-wrap:anywhere}
 .contact-list p{line-height:1.6}
 .contact-list li>div>a+a,.contact-list p+a{font-size:15px;color:var(--muted)}
+.contact-alt{display:block;margin-top:6px;font-size:14px;color:var(--muted)}
+.contact-alt-label{font-size:12px;font-weight:500}
+.footer-contact-lines{display:flex;flex-direction:column;gap:4px;min-width:0}
+.footer-contact .contact-alt{font-size:14px;color:inherit;opacity:.85}
+.contact-address{line-height:1.55}
+.contact-address br+br{display:none}
 .contact-badge{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:#182230;color:var(--gold)}
 .contact-badge.whatsapp{color:#25d366}
 .footer-main>div{min-width:0}

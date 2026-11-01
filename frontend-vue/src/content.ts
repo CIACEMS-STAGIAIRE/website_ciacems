@@ -79,5 +79,25 @@ export const fdfp = {
  url: 'https://fdfp.ci/liste-des-operateurs-de-formation-habilites/',
  domains: ['Management, gestion d’entreprise et entrepreneuriat','Spécialités plurivalentes de l’informatique','Spécialités plurivalentes des échanges et de la gestion']
 }
-export const contact = { email: 'itciacems@gmail.com', whatsapp: '+2250797969394', whatsappDisplay: '+225 07 97 96 93 94', whatsappUrl: 'https://wa.me/2250797969394', phoneUrl: 'tel:+2250797969394', address: 'Cocody Angré 8ème tranche, Cité Ève', location: 'Abidjan, Côte d’Ivoire', mapUrl: 'https://share.google/7VaPWzhqin2zY3qqh', mapEmbed: 'https://www.google.com/maps?q=CIACEMS%20%28Cabinet%20d%27Ingenierie%20Avanc%C3%A9e%20et%20de%20Conception%20d%27Environnements%20Multiservices%20S%C3%A9curis%C3%A9s%29%2C%20Cocody%20Angr%C3%A9%2C%20Abidjan&output=embed' }
+export const contact = {
+  email: 'info@ciacems.net',
+  emailSecondary: 'itciacems@gmail.com',
+  phones: [
+    { display: '+225 27 22 30 08 40', tel: 'tel:+2252722300840' },
+    { display: '+225 07 97 96 93 94', tel: 'tel:+2250797969394' },
+  ],
+  whatsapp: '+2250797969394',
+  whatsappDisplay: '+225 07 97 96 93 94',
+  whatsappUrl: 'https://wa.me/2250797969394',
+  addressLines: [
+    'Cocody Angré 8ème tranche',
+    'Cité Ève / CNPS',
+    'Immeuble Bleuet I09, 3ème étage, porte 104',
+    '09 BP 3815 Abidjan 09',
+  ],
+  location: 'Abidjan, Côte d’Ivoire',
+  mapUrl: 'https://share.google/7VaPWzhqin2zY3qqh',
+  mapEmbed:
+    'https://www.google.com/maps?q=Immeuble+Bleuet+I09%2C+Cit%C3%A9+%C3%88ve+CNPS%2C+Cocody+Angr%C3%A9%2C+Abidjan&output=embed',
+}
 export const money = (value: number) => new Intl.NumberFormat('fr-CI').format(value)

@@ -3,6 +3,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 import '@fontsource-variable/geist/wght.css'
 import '@fontsource/geist-mono/latin-500.css'
 import './style.css'
+import './theme.css'
+import './theme-pages.css'
 import App from './App.vue'
 import { homeDescription, pages, siteOrigin } from './siteMeta.mjs'
 
