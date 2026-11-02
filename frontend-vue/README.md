@@ -32,17 +32,19 @@ Référence : `CIACEMS-STAGIAIRE/website_ciacems`, branche `frontend`, commit `8
 - Contact communiqué par CIACEMS : `itciacems@gmail.com` et WhatsApp `+225 07 97 96 93 94` (lien `https://wa.me/2250797969394`), adresse Cocody Angré 8ème tranche, Cité Ève (Abidjan). La carte de la page Contact est une intégration Google Maps de la fiche CIACEMS.
 - Les données publiques sont centralisées dans `src/content.ts`. La page Formations est connectée à l’API Django ; aucun calendrier de session n’est inventé.
 
-## Contact et backend existant
+## Contact et API Django
 
-Sans configuration, le formulaire prépare un email adressé à `itciacems@gmail.com` dans la messagerie du visiteur. Il n'affiche jamais un succès de transmission : le visiteur doit envoyer l'email lui-même. Ses champs restent conservés, avec une option de copie.
-
-Pour utiliser le backend NestJS existant, définir à la construction :
+Sans `VITE_API_URL`, le formulaire prépare un email dans la messagerie du visiteur (repli `mailto:`). Avec l’API, il envoie `POST /contact-messages` vers le backend Django (`CIACEMS/backend/api/contacts`) avec `{ nom, organisation, email, sujet, budget, message }`. Le succès n’apparaît qu’après une réponse **202** ; les erreurs **422**, **429** et **503** affichent le message renvoyé par le serveur.
 
 ```env
-VITE_API_URL=https://votre-api
+# Production (voir aussi .env.production)
+VITE_API_URL=https://api-ciacems.ajna-ci.site/api
+
+# Développement local : proxy Vite → Django sur le port 8000
+VITE_API_URL=/api
 ```
 
-Le formulaire envoie alors `POST /contact-messages` avec `{ nom, email, sujet, message }`, conformément au contrat du dépôt. Un succès n'apparaît qu'après une réponse HTTP réussie. Vérifier le CORS du backend, son URL et ses protections antispam avant activation publique. Aucun secret ne doit être placé dans une variable VITE.
+Vérifier le CORS (`PUBLIC_WEBSITE_ORIGINS`), Redis, le worker Celery et la configuration SMTP côté backend. Aucun secret ne doit être placé dans une variable `VITE_*`.
 
 Les autres rubriques conservent leur instantané éditorial versionné. La page Formations constitue une exception : elle utilise les données à jour de l’API Django, selon la configuration décrite plus bas.
 
@@ -91,7 +93,7 @@ Sans variable supplémentaire, les requêtes `/api` sont transmises par Vite ver
 FORMATIONS_BACKEND_URL=http://127.0.0.1:8001 npm run dev
 ```
 
-Le paramètre `VITE_FORMATIONS_API_URL` est distinct de `VITE_API_URL`, qui reste réservé au formulaire de contact et à son backend NestJS.
+Le paramètre `VITE_FORMATIONS_API_URL` est distinct de `VITE_API_URL`, réservé au formulaire de contact.
 
 ### Production
 
