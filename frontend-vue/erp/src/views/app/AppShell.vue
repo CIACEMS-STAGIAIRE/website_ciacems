@@ -137,7 +137,7 @@ async function logout() {
 }
 .collapse:hover { transform: scale(1.08); }
 
-.nav { display: flex; flex-direction: column; gap: 2px; margin-top: 40px; overflow-y: auto; scrollbar-width: none; }
+.nav { display: flex; flex-direction: column; gap: 2px; margin-top: 40px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .15) transparent; min-height: 0; flex: 0 1 auto; }
 .group { font-size: 12px; color: #61809b; padding: 16px 14px 8px; }
 .group:first-child { padding-top: 0; }
 .item {
@@ -153,7 +153,7 @@ a.item.on::before {
 .item.soon { color: #5f7a93; cursor: default; }
 .tag { margin-left: auto; font-size: 11px; color: #8aa3b9; border: 1px solid #23435f; border-radius: 999px; padding: 2px 8px; }
 
-.me { margin-top: auto; padding: 14px 8px 0; display: flex; align-items: center; gap: 12px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.me { flex: none; margin-top: auto; padding: 14px 8px 0; display: flex; align-items: center; gap: 12px; border-top: 1px solid rgba(255, 255, 255, .08); }
 .me b { display: block; font-size: 14px; color: #fff; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .me small { display: block; font-size: 12px; color: #7f97ad; }
 .avatar {
@@ -203,5 +203,12 @@ a.item.on::before {
   .mini .lbl { display: initial; }
   .top { position: static; display: flex; justify-content: flex-end; margin-bottom: 8px; }
   .ibtn { display: none; }
+}
+/* Écrans peu hauts : menu plus serré pour que tout tienne sans défiler. */
+@media (min-width: 961px) and (max-height: 980px) {
+  .nav { margin-top: 26px; }
+  .group { padding: 12px 14px 6px; }
+  .group:first-child { padding-top: 0; }
+  .item { min-height: 41px; }
 }
 </style>

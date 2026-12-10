@@ -38,6 +38,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'pointages', component: () => import('./views/modules/AttendancePage.vue'), meta: { title: 'Pointages' } },
       { path: 'rapports', component: () => import('./views/modules/ReportsPage.vue'), meta: { title: 'Rapports d’activité' } },
       { path: 'documents', component: () => import('./views/modules/DocumentsPage.vue'), meta: { title: 'Documents' } },
+      { path: 'espace', component: () => import('./views/modules/MySpace.vue'), meta: { roles: ['admin', 'direction'], title: 'Mes applications' } },
+      { path: 'coffre', component: () => import('./views/modules/VaultPage.vue'), meta: { roles: ['admin', 'direction'], title: 'Coffre-fort' } },
       { path: 'comptes', component: () => import('./views/app/AdminUsers.vue'), meta: { roles: ['admin'], title: 'Comptes' } },
       { path: 'mon-compte', component: () => import('./views/app/MyAccount.vue'), meta: { title: 'Mon compte' } },
     ],

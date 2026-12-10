@@ -21,7 +21,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{attendance, clients, dashboard, documents, projects, reports, staff},
+    modules::{attendance, clients, dashboard, documents, projects, reports, shortcuts, staff, vault},
     state::AppState,
 };
 
@@ -69,7 +69,23 @@ pub fn build_router(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
         )
         .route("/documents/{id}", get(documents::get).put(documents::update).delete(documents::delete))
-        .route("/documents/{id}/file", get(documents::file));
+        .route("/documents/{id}/file", get(documents::file))
+        .route("/shortcuts", get(shortcuts::list).post(shortcuts::create))
+        .route("/shortcuts/order", post(shortcuts::reorder))
+        .route("/shortcuts/{id}", put(shortcuts::update).delete(shortcuts::delete))
+        .route("/vault", get(vault::status))
+        .route("/vault/setup", post(vault::setup))
+        .route("/vault/unlock", post(vault::unlock))
+        .route("/vault/unlock-pin", post(vault::unlock_pin))
+        .route("/vault/lock", post(vault::lock))
+        .route("/vault/items", get(vault::list_items).post(vault::create_item))
+        .route("/vault/items/{id}", put(vault::update_item).delete(vault::delete_item))
+        .route("/vault/items/{id}/secret", post(vault::reveal))
+        .route("/vault/pin", post(vault::change_pin))
+        .route("/vault/passphrase", post(vault::change_passphrase))
+        .route("/vault/recover", post(vault::recover))
+        .route("/vault/reset", post(vault::reset))
+        .route("/vault/events", get(vault::events));
 
     Router::new()
         .nest("/api", api)

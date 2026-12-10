@@ -27,6 +27,13 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Documents', icon: 'file', to: '/documents' },
         ],
       },
+      {
+        title: 'Mon espace',
+        items: [
+          { label: 'Mes applications', icon: 'grid', to: '/espace' },
+          { label: 'Coffre-fort', icon: 'lock', to: '/coffre' },
+        ],
+      },
       { title: 'Administration', items: [...admin, account] },
     ]
   }

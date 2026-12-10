@@ -44,7 +44,7 @@ Sessions : cookie `__Host-` HttpOnly, Secure, SameSite=Strict ; seul le hash du 
 expiration après 2 h d'inactivité et 12 h au maximum. Toute écriture doit venir de `APP_ORIGIN`.
 Chaque événement de sécurité est journalisé dans la table `auth_events`.
 
-## Modules (lots 2 et 3)
+## Modules (lots 2 à 4)
 
 | Module | Qui y accède |
 |---|---|
@@ -55,6 +55,8 @@ Chaque événement de sécurité est journalisé dans la table `auth_events`.
 | Pointages | chacun pointe pour soi ; la vue de l'équipe est réservée à la direction et à l'assistante |
 | Rapports d'activité | chacun rédige le sien (un par semaine, lundi → dimanche) ; la direction lit, valide ou renvoie avec un commentaire obligatoire |
 | Documents | dépôt, modification, archivage : administrateur, direction, assistante ; lecture : tous, sauf les documents « direction » ; suppression définitive : administrateur |
+| Mes applications (`/espace`) | chacun ses raccourcis ; écran prévu pour la direction et l'administrateur |
+| Coffre-fort (`/coffre`) | direction et administrateur, chacun le sien ; personne d'autre ne peut le lire, pas même l'administrateur |
 
 `OFFICE_IPS` limite le pointage aux IP publiques du bureau (vide = partout) ; `WORKDAY_START` fixe l'heure
 d'arrivée attendue (heure d'Abidjan) au-delà de laquelle un pointage compte comme un retard.
@@ -68,6 +70,22 @@ PDF, images (PNG, JPEG, WebP), Word, Excel, PowerPoint, OpenDocument, ZIP, texte
 le contenu réel du fichier, pas seulement sur l'extension. Seuls PDF et images s'ouvrent dans le navigateur, le
 reste est toujours téléchargé.
 
+### Coffre-fort
+
+- Une clé de données aléatoire (256 bits) chiffre chaque élément (XChaCha20-Poly1305, lié à son
+  propriétaire et à son identifiant). Titre, identifiant, mot de passe, adresse et notes sont tous chiffrés.
+- Cette clé n'est jamais stockée en clair : elle est chiffrée par une clé dérivée de la **phrase secrète**
+  (Argon2id, 64 Mio) et, à part, par une clé dérivée de la **clé de secours** remise à la création.
+  Les deux dérivations utilisent aussi `VAULT_KEY` : une copie de la base seule ne permet pas d'attaquer le coffre.
+- Ouverture : phrase secrète + code PIN, une fois par session. Le coffre se referme après
+  `VAULT_IDLE_MINUTES` sans activité ; le PIN seul le rouvre alors (la clé est gardée en mémoire, chiffrée
+  par le PIN, et oubliée à la déconnexion ou au redémarrage de l'API).
+- 3 PIN faux : la phrase secrète est redemandée. 5 phrases (ou clés de secours) fausses : coffre bloqué
+  15 min, puis 30 min, 1 h… et email d'alerte. Création, changements, affichages de mots de passe et
+  erreurs sont dans le journal (`auth_events`, visibles par le propriétaire).
+- Phrase secrète et clé de secours perdues : le contenu est irrécupérable ; le propriétaire peut seulement
+  effacer son coffre (mot de passe du compte + « EFFACER »).
+
 ## Déploiement (Dokploy)
 
 1. Base PostgreSQL dédiée (service Dokploy) → `DATABASE_URL`.
@@ -76,6 +94,7 @@ reste est toujours téléchargé.
    `MAIL_TRANSPORT=smtp`, SMTP Hostinger (`smtp.hostinger.com`, 465, `SMTP_TLS=implicit`),
    `PASSWORD_PEPPER` long et aléatoire (à ne jamais changer), `TRUSTED_PROXY_HOPS=2` (Traefik puis Nginx),
    `OFFICE_IPS` = IP publique de la box du bureau.
+   `VAULT_KEY` = `openssl rand -base64 32`, gardé aussi hors du serveur : perdu ou changé, plus aucun coffre ne s'ouvre.
    **Volume persistant** monté sur `/data/documents` (Dokploy → Advanced → Volumes), à inclure dans les
    sauvegardes avec la base : sans lui, les documents disparaissent à chaque redéploiement.
 3. Application `erp-web` : `frontend-vue/Dockerfile.erp`, domaine `erp.ciacems.net` (HTTPS Traefik).

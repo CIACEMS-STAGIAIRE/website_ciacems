@@ -1,5 +1,5 @@
 //! Business modules of the ERP: clients, projects and tasks, staff, attendance (lot 2),
-//! activity reports and documents (lot 3).
+//! activity reports and documents (lot 3), personal shortcuts and vault (lot 4).
 
 pub mod attendance;
 pub mod clients;
@@ -7,7 +7,9 @@ pub mod dashboard;
 pub mod documents;
 pub mod projects;
 pub mod reports;
+pub mod shortcuts;
 pub mod staff;
+pub mod vault;
 
 use crate::{
     auth::CurrentUser,

@@ -287,13 +287,15 @@ pub async fn resend_code(State(state): State<AppState>, client: Client, jar: Coo
 
 pub async fn logout(State(state): State<AppState>, client: Client, jar: CookieJar) -> AppResult<(CookieJar, StatusCode)> {
     if let Some(c) = jar.get(state.config.session_cookie_name()) {
-        let r: Option<(Uuid,)> = sqlx::query_as(
-            "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL RETURNING user_id",
+        let r: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL RETURNING id, user_id",
         )
         .bind(crypto::token_hash(c.value()))
         .fetch_optional(&state.pool)
         .await?;
-        if let Some((user_id,)) = r {
+        if let Some((session_id, user_id)) = r {
+            // Signing out also closes the vault for good in this session.
+            state.vault_sessions.forget(session_id);
             audit(&state.pool, Some(user_id), None, "logout", &client, None).await?;
         }
     }

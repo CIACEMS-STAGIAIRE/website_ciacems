@@ -68,6 +68,7 @@ const modules: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'clock', name: 'Pointages', text: 'Arrivées, départs et retards', to: '/pointages' },
   { icon: 'chart', name: 'Rapports d’activité', text: 'Rapports hebdomadaires remis par l’équipe', to: '/rapports' },
   { icon: 'file', name: 'Documents', text: 'Courriers, contrats, devis, factures et archives', to: '/documents' },
+  { icon: 'lock', name: 'Applications et coffre-fort', text: 'Vos raccourcis et vos codes d’accès chiffrés', to: '/espace' },
 ]
 </script>
 

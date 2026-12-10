@@ -111,6 +111,14 @@ pub struct Config {
     pub documents_dir: std::path::PathBuf,
     /// Largest accepted document, in bytes.
     pub document_max_bytes: usize,
+    /// Server secret mixed into every vault key derivation (VAULT_KEY, 32 random bytes in
+    /// base64). Without it the vault is unavailable. Never change it: existing vaults
+    /// could no longer be opened.
+    pub vault_key: Option<Vec<u8>>,
+    /// Memory cost of the vault passphrase derivation, in MiB.
+    pub vault_kdf_mib: u32,
+    /// An open vault locks itself after this much inactivity.
+    pub vault_idle: Duration,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -192,6 +200,33 @@ impl Config {
                 }
                 mb * 1024 * 1024
             },
+            vault_key: match var("VAULT_KEY") {
+                Some(v) => {
+                    use base64::Engine;
+                    let key = base64::engine::general_purpose::STANDARD
+                        .decode(v)
+                        .map_err(|_| anyhow::anyhow!("VAULT_KEY must be base64 (openssl rand -base64 32)"))?;
+                    if !(32..=64).contains(&key.len()) {
+                        bail!("VAULT_KEY must hold 32 to 64 random bytes (openssl rand -base64 32)");
+                    }
+                    Some(key)
+                }
+                None => None,
+            },
+            vault_kdf_mib: {
+                let mib: u32 = parse_or("VAULT_KDF_MIB", 64)?;
+                if !(19..=1024).contains(&mib) {
+                    bail!("VAULT_KDF_MIB must be between 19 and 1024");
+                }
+                mib
+            },
+            vault_idle: {
+                let min: u64 = parse_or("VAULT_IDLE_MINUTES", 5)?;
+                if !(1..=60).contains(&min) {
+                    bail!("VAULT_IDLE_MINUTES must be between 1 and 60");
+                }
+                Duration::from_secs(60 * min)
+            },
         })
     }
 
@@ -216,6 +251,9 @@ impl Config {
             workday_start: "08:30".into(),
             documents_dir: std::env::temp_dir().join(format!("erp-docs-{}", uuid::Uuid::new_v4())),
             document_max_bytes: 1024 * 1024,
+            vault_key: Some(b"test-vault-key-0123456789abcdef!!".to_vec()),
+            vault_kdf_mib: 1,
+            vault_idle: Duration::from_secs(300),
         }
     }
 

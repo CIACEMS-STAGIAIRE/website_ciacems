@@ -2,6 +2,7 @@ pub mod client;
 pub mod crypto;
 pub mod password;
 pub mod rate_limit;
+pub mod vault_crypto;
 
 use axum::{
     extract::{Request, State},
