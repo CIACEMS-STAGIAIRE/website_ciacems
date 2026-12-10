@@ -1,12 +1,26 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, roleLabels, type Role } from '../../api'
+import HoursChart from '../../components/HoursChart.vue'
 import Icon, { type IconName } from '../../components/Icon.vue'
 import SecurityCard from '../../components/SecurityCard.vue'
+import { fmtDate, priorities } from '../../labels'
 import { currentUser } from '../../session'
+import type { MyTask } from '../../types'
 import { greeting, today } from './greeting'
 import './workspace.css'
 
+interface Dashboard {
+  staff_total: number
+  present_today: number
+  late_today: number
+  projects_active: number
+  tasks_open: number
+  tasks_overdue: number
+  clients_active: number
+  hours: { day: string; hours: number; people: number }[]
+  my_tasks: MyTask[]
+}
 interface Account {
   id: string
   full_name: string
@@ -17,36 +31,39 @@ interface Account {
 }
 
 const isAdmin = computed(() => currentUser.value!.role === 'admin')
-const accounts = ref<Account[] | null>(null)
+const dash = ref<Dashboard | null>(null)
+const accounts = ref<Account[]>([])
 
 onMounted(async () => {
-  if (!isAdmin.value) return
-  try {
-    accounts.value = (await api<{ users: Account[] }>('/admin/users')).users
-  } catch {
-    accounts.value = []
-  }
+  const [d, a] = await Promise.all([
+    api<Dashboard>('/dashboard').catch(() => null),
+    isAdmin.value ? api<{ users: Account[] }>('/admin/users').catch(() => ({ users: [] })) : { users: [] },
+  ])
+  dash.value = d
+  accounts.value = a.users
 })
 
-const pending = computed(() => (accounts.value ?? []).filter((a) => a.is_active && !a.has_password))
-const locked = computed(() => (accounts.value ?? []).filter((a) => a.is_active && a.locked_until))
-const kpis = computed<{ icon: IconName; value: number | string; label: string }[]>(() => {
-  const list = accounts.value
-  const n = (f: (a: Account) => boolean) => (list ? list.filter(f).length : '…')
+const pending = computed(() => accounts.value.filter((a) => a.is_active && !a.has_password))
+const locked = computed(() => accounts.value.filter((a) => a.is_active && a.locked_until))
+const attention = computed(() => (dash.value?.tasks_overdue ?? 0) + pending.value.length + locked.value.length)
+
+const kpis = computed<{ icon: IconName; value: string; label: string; to: string; warn?: boolean }[]>(() => {
+  const d = dash.value
+  const v = (n?: number) => (d ? String(n) : '…')
   return [
-    { icon: 'users', value: n((a) => a.is_active && a.has_password), label: 'Comptes actifs' },
-    { icon: 'mail', value: n((a) => a.is_active && !a.has_password), label: 'Invitations en attente' },
-    { icon: 'lock', value: n((a) => a.is_active && !!a.locked_until), label: 'Comptes verrouillés' },
-    { icon: 'archive', value: n((a) => !a.is_active), label: 'Comptes désactivés' },
+    { icon: 'users', value: d ? `${d.present_today}/${d.staff_total}` : '…', label: d?.late_today ? `Présents aujourd’hui, dont ${d.late_today} en retard` : 'Présents aujourd’hui', to: '/pointages' },
+    { icon: 'folder', value: v(d?.projects_active), label: 'Projets en cours', to: '/projets' },
+    { icon: 'check', value: v(d?.tasks_overdue), label: `Tâches en retard sur ${d?.tasks_open ?? '…'} ouvertes`, to: '/projets', warn: !!d?.tasks_overdue },
+    { icon: 'briefcase', value: v(d?.clients_active), label: 'Clients actifs', to: '/clients' },
   ]
 })
+const totalHours = computed(() => Math.round((dash.value?.hours ?? []).reduce((n, h) => n + h.hours, 0)))
 
-const modules: { icon: IconName; name: string; text: string; ready?: boolean }[] = [
-  { icon: 'shield', name: 'Comptes et sécurité', text: 'Connexion par code email, comptes créés par l’administrateur', ready: true },
-  { icon: 'folder', name: 'Projets et tâches', text: 'Avancement, échéances, tâches de chaque personne' },
-  { icon: 'briefcase', name: 'Clients', text: 'Fiches, contacts, projets et factures liés' },
-  { icon: 'users', name: 'Personnel', text: 'Employés, stagiaires, contrats et périodes de stage' },
-  { icon: 'clock', name: 'Pointages', text: 'Arrivées, départs, retards et absences' },
+const modules: { icon: IconName; name: string; text: string; to?: string }[] = [
+  { icon: 'folder', name: 'Projets et tâches', text: 'Avancement, échéances, sous-tâches et assignations', to: '/projets' },
+  { icon: 'briefcase', name: 'Clients', text: 'Fiches, contacts et projets liés', to: '/clients' },
+  { icon: 'users', name: 'Personnel', text: 'Postes, contrats, périodes de stage', to: '/personnel' },
+  { icon: 'clock', name: 'Pointages', text: 'Arrivées, départs et retards', to: '/pointages' },
   { icon: 'chart', name: 'Rapports d’activité', text: 'Rapports hebdomadaires remis par l’équipe' },
   { icon: 'file', name: 'Documents', text: 'Courriers, contrats et archives de l’assistante' },
 ]
@@ -58,56 +75,59 @@ const modules: { icon: IconName; name: string; text: string; ready?: boolean }[]
       <h1>{{ greeting(currentUser!.full_name) }}</h1>
       <p>
         {{ today() }}
-        <template v-if="isAdmin && accounts">
-          · <strong>{{ pending.length + locked.length }} élément(s)</strong> demandent votre attention
-        </template>
+        <template v-if="dash"> · <strong>{{ attention }} élément(s)</strong> demandent votre attention</template>
       </p>
     </header>
 
     <div class="ws-layout">
       <div class="ws-main">
-        <div v-if="isAdmin" class="kpis">
+        <div class="kpis">
           <RouterLink
-            v-for="(k, i) in kpis"
-            :key="k.label"
-            to="/comptes"
-            class="kpi rise"
-            :class="[`d${i + 1}`, { lead: i === 0 }]"
+            v-for="(k, i) in kpis" :key="k.label" :to="k.to" class="kpi rise" :class="[`d${i + 1}`, { lead: i === 0 }]"
             style="text-decoration: none; color: inherit"
           >
             <span class="k-icon"><Icon :name="k.icon" :size="26" /></span>
             <span class="k-dots"><Icon name="dots" :size="18" /></span>
-            <strong>{{ k.value }}</strong>
+            <strong :style="k.warn ? { color: 'var(--red)' } : undefined">{{ k.value }}</strong>
             <span>{{ k.label }}</span>
           </RouterLink>
         </div>
 
         <section class="card rise d4">
           <div class="card-head">
-            <div>
-              <h2>Modules de l’ERP</h2>
-              <p>Ils s’ajoutent au menu au fur et à mesure de leur mise en service.</p>
-            </div>
+            <div><h2>Heures pointées par jour</h2><p>14 derniers jours · {{ totalHours }} h au total</p></div>
           </div>
+          <HoursChart v-if="dash" :data="dash.hours" />
+          <p v-else class="empty">Chargement…</p>
+        </section>
+
+        <section class="card rise d5">
+          <div class="card-head"><div><h2>Modules</h2><p>Rapports d’activité et Documents arrivent au prochain lot.</p></div></div>
           <div class="modules">
-            <div v-for="m in modules" :key="m.name" class="module">
+            <component :is="m.to ? 'RouterLink' : 'div'" v-for="m in modules" :key="m.name" :to="m.to" class="module" style="text-decoration: none; color: inherit">
               <span class="m-icon"><Icon :name="m.icon" /></span>
               <div><b>{{ m.name }}</b><small>{{ m.text }}</small></div>
-              <span class="status" :class="m.ready ? 'ok' : 'next'">{{ m.ready ? 'En service' : 'Prochain lot' }}</span>
-            </div>
+              <span class="status" :class="m.to ? 'ok' : 'next'">{{ m.to ? 'En service' : 'Prochain lot' }}</span>
+            </component>
           </div>
         </section>
       </div>
 
       <aside class="ws-aside">
-        <SecurityCard />
-        <section v-if="isAdmin" class="rise d4" style="display: grid; gap: 16px">
-          <div class="aside-title"><h2>À faire</h2><small>{{ pending.length + locked.length }} en attente</small></div>
-          <div v-if="accounts && !pending.length && !locked.length" class="empty">Rien en attente : tous les comptes sont actifs.</div>
+        <section class="rise d3" style="display: grid; gap: 16px">
+          <div class="aside-title"><h2>À faire</h2><RouterLink to="/mes-taches" class="muted" style="font-size: 13px">Toutes mes tâches</RouterLink></div>
+          <div v-if="dash && !dash.my_tasks.length && !pending.length && !locked.length" class="empty">Rien en attente pour vous.</div>
           <div class="todos">
             <RouterLink v-for="a in locked" :key="a.id" to="/comptes" class="todo">
               <span class="sq"><Icon name="unlock" /></span>
               <div><b>Débloquer {{ a.full_name }}</b><small class="warn">Compte verrouillé après plusieurs échecs</small></div>
+            </RouterLink>
+            <RouterLink v-for="t in dash?.my_tasks ?? []" :key="t.id" :to="`/projets/${t.project_id}`" class="todo">
+              <span class="sq"><Icon name="check" /></span>
+              <div>
+                <b>{{ t.title }}</b>
+                <small :class="{ warn: t.overdue }">{{ t.project_name }} · {{ t.due_date ? (t.overdue ? 'en retard, ' : '') + fmtDate(t.due_date) : priorities[t.priority]?.[0] }}</small>
+              </div>
             </RouterLink>
             <RouterLink v-for="a in pending" :key="a.id" to="/comptes" class="todo">
               <span class="sq"><Icon name="mail" /></span>
@@ -115,6 +135,7 @@ const modules: { icon: IconName; name: string; text: string; ready?: boolean }[]
             </RouterLink>
           </div>
         </section>
+        <SecurityCard />
       </aside>
     </div>
   </section>

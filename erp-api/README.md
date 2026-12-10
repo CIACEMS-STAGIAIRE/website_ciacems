@@ -44,13 +44,27 @@ Sessions : cookie `__Host-` HttpOnly, Secure, SameSite=Strict ; seul le hash du 
 expiration après 2 h d'inactivité et 12 h au maximum. Toute écriture doit venir de `APP_ORIGIN`.
 Chaque événement de sécurité est journalisé dans la table `auth_events`.
 
+## Modules (lot 2)
+
+| Module | Qui y accède |
+|---|---|
+| Tableau de bord (`/dashboard`) | administrateur, direction |
+| Projets et tâches | direction : tout ; chef de projet : son projet ; les autres : les projets où une tâche leur est assignée (ils peuvent en changer le statut) |
+| Clients | administrateur, direction, assistante |
+| Personnel | lecture : administrateur, direction, assistante ; modification de la fiche et du rôle : administrateur |
+| Pointages | chacun pointe pour soi ; la vue de l'équipe est réservée à la direction et à l'assistante |
+
+`OFFICE_IPS` limite le pointage aux IP publiques du bureau (vide = partout) ; `WORKDAY_START` fixe l'heure
+d'arrivée attendue (heure d'Abidjan) au-delà de laquelle un pointage compte comme un retard.
+
 ## Déploiement (Dokploy)
 
 1. Base PostgreSQL dédiée (service Dokploy) → `DATABASE_URL`.
 2. Application `erp-api` : `erp-api/Dockerfile`, nom de service réseau `erp-api`, port 8080, **non exposée publiquement**.
    Variables : voir `.env.example`, avec `COOKIE_SECURE=true`, `APP_ORIGIN=https://erp.ciacems.net`,
    `MAIL_TRANSPORT=smtp`, SMTP Hostinger (`smtp.hostinger.com`, 465, `SMTP_TLS=implicit`),
-   `PASSWORD_PEPPER` long et aléatoire (à ne jamais changer), `TRUSTED_PROXY_HOPS=2` (Traefik puis Nginx).
+   `PASSWORD_PEPPER` long et aléatoire (à ne jamais changer), `TRUSTED_PROXY_HOPS=2` (Traefik puis Nginx),
+   `OFFICE_IPS` = IP publique de la box du bureau.
 3. Application `erp-web` : `frontend-vue/Dockerfile.erp`, domaine `erp.ciacems.net` (HTTPS Traefik).
    `ERP_API_UPSTREAM` vaut `http://erp-api:8080` par défaut.
 4. Premier compte : `docker exec -it <conteneur erp-api> erp-api create-admin --email … --name "…"`.

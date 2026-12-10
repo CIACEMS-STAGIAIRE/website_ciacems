@@ -1,0 +1,73 @@
+// Libellés, couleurs de statut et formats partagés par les écrans.
+
+export const projectStatus: Record<string, [string, string]> = {
+  prospect: ['Prospect', 'off'],
+  en_cours: ['En cours', 'next'],
+  en_pause: ['En pause', 'warn'],
+  termine: ['Terminé', 'ok'],
+  annule: ['Annulé', 'off'],
+}
+
+export const taskStatus: Record<string, [string, string]> = {
+  a_faire: ['À faire', 'off'],
+  en_cours: ['En cours', 'next'],
+  en_revue: ['En revue', 'warn'],
+  termine: ['Terminée', 'ok'],
+}
+
+export const priorities: Record<string, [string, string]> = {
+  urgente: ['Urgente', 'danger'],
+  haute: ['Haute', 'warn'],
+  normale: ['Normale', 'off'],
+  basse: ['Basse', 'off'],
+}
+
+export const clientKinds: Record<string, string> = {
+  entreprise: 'Entreprise',
+  administration: 'Administration',
+  ong: 'ONG / association',
+  particulier: 'Particulier',
+}
+
+export const contracts: Record<string, string> = {
+  cdi: 'CDI',
+  cdd: 'CDD',
+  stage: 'Stage',
+  consultant: 'Consultant',
+}
+
+const TZ = 'Africa/Abidjan'
+
+export function fmtDate(d?: string | null, withYear = false): string {
+  if (!d) return '—'
+  const date = new Date(d.length === 10 ? `${d}T12:00:00Z` : d)
+  return date.toLocaleDateString('fr-FR', { timeZone: TZ, day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) })
+}
+
+export function fmtTime(d?: string | null): string {
+  if (!d) return '—'
+  return new Date(d).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
+}
+
+export function fmtDuration(minutes?: number | null): string {
+  if (minutes == null) return '—'
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return `${h} h ${String(m).padStart(2, '0')}`
+}
+
+export function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
+}
+
+/** Today in Abidjan, as YYYY-MM-DD. */
+export function todayIso(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+}
+
+/** Empty strings become null before being sent to the API. */
+export function nullify<T extends Record<string, unknown>>(o: T): T {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(o)) out[k] = v === '' ? null : v
+  return out as T
+}
