@@ -63,8 +63,8 @@ const date = (d: Date) => d.toLocaleDateString('fr-FR', { timeZone: 'Africa/Abid
   /* Photo d'équipe en bas du panneau, fondue vers le haut dans le bleu nuit. */
   position: absolute; left: 0; right: 0; bottom: 0; height: 66%;
   background: linear-gradient(to top, rgba(2, 31, 53, .35), rgba(2, 31, 53, .1)), url('/equipe.jpg') center 30% / cover no-repeat;
-  -webkit-mask-image: linear-gradient(to top, #000 30%, rgba(0, 0, 0, .6) 60%, transparent 100%);
-  mask-image: linear-gradient(to top, #000 30%, rgba(0, 0, 0, .6) 60%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, #000 32%, rgba(0, 0, 0, .82) 48%, rgba(0, 0, 0, .55) 62%, rgba(0, 0, 0, .28) 75%, rgba(0, 0, 0, .1) 86%, rgba(0, 0, 0, .02) 94%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 32%, rgba(0, 0, 0, .82) 48%, rgba(0, 0, 0, .55) 62%, rgba(0, 0, 0, .28) 75%, rgba(0, 0, 0, .1) 86%, rgba(0, 0, 0, .02) 94%, transparent 100%);
   pointer-events: none;
 }
 .show-top { display: flex; gap: 8px; flex-wrap: wrap; position: relative; z-index: 1; }
