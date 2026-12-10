@@ -1,5 +1,10 @@
-.auth-form { display: grid; gap: 20px; }
-.auth-form h1 { font-size: 30px; font-weight: 650; letter-spacing: -.02em; }
-.auth-form .lead { color: var(--muted); line-height: 1.6; margin-top: -8px; }
-.auth-form .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; }
-.auth-form .btn { width: 100%; }
+.auth-form { display: grid; gap: 22px; }
+.auth-form h1 { font-size: clamp(32px, 3.2vw, 42px); font-weight: 700; letter-spacing: -.035em; line-height: 1.05; }
+.auth-form .lead { color: var(--muted); font-size: 16px; line-height: 1.6; margin-top: -10px; }
+.auth-form .lead strong { color: var(--ink); }
+.auth-form .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; flex-wrap: wrap; }
+.auth-form .row a { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--gold); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.auth-form > .btn { width: 100%; }
+.auth-form .step { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.auth-form .step i { width: 22px; height: 6px; border-radius: 3px; background: var(--tile-2); }
+.auth-form .step i.on { background: var(--night); }

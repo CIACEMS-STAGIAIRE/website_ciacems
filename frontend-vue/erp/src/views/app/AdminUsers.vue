@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, ApiError, roleLabels, type Role } from '../../api'
+import Icon from '../../components/Icon.vue'
 import { currentUser } from '../../session'
 import './workspace.css'
 
@@ -73,8 +74,8 @@ async function act(a: Account, action: 'invite' | 'disable' | 'enable' | 'unlock
 function status(a: Account): [string, string] {
   if (!a.is_active) return ['Désactivé', 'off']
   if (a.locked_until) return [`Verrouillé jusqu'à ${new Date(a.locked_until).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`, 'warn']
-  if (!a.has_password) return ['Invitation en attente', 'wait']
-  return ['Actif', 'on']
+  if (!a.has_password) return ['Invitation en attente', 'next']
+  return ['Actif', 'ok']
 }
 
 const lastSeen = (d: string | null) =>
@@ -83,14 +84,13 @@ const lastSeen = (d: string | null) =>
 
 <template>
   <section>
-    <header class="ws-head">
-      <div>
-        <h1>Comptes</h1>
-        <p>Vous seul créez les comptes. La personne reçoit un lien valable 72 heures pour choisir son mot de passe.</p>
-      </div>
+    <header class="ws-head rise d1">
+      <h1>Comptes</h1>
+      <p>Vous seul créez les comptes. La personne reçoit un lien valable 72 heures pour choisir son mot de passe.</p>
     </header>
 
-    <form class="panel create" novalidate @submit.prevent="create">
+    <form class="create rise d2" novalidate @submit.prevent="create">
+      <div class="create-title"><span class="sq"><Icon name="plus" /></span><div><b>Nouveau compte</b><small>Une invitation part aussitôt par email</small></div></div>
       <label class="field">
         <span>Nom complet</span>
         <input v-model.trim="form.full_name" required autocomplete="off" />
@@ -110,9 +110,10 @@ const lastSeen = (d: string | null) =>
       </button>
     </form>
 
-    <p v-if="feedback" class="notice" :class="feedback.kind" role="status">{{ feedback.text }}</p>
+    <p v-if="feedback" class="notice rise" :class="feedback.kind" role="status">{{ feedback.text }}</p>
 
-    <div class="panel table-wrap">
+    <div class="card table-wrap rise d3">
+      <div class="card-head"><div><h2>Équipe</h2><p>{{ accounts.length }} compte(s)</p></div></div>
       <p v-if="loading" class="empty">Chargement…</p>
       <table v-else>
         <thead>
@@ -120,19 +121,19 @@ const lastSeen = (d: string | null) =>
         </thead>
         <tbody>
           <tr v-for="a in accounts" :key="a.id">
-            <td><strong>{{ a.full_name }}</strong><small>{{ a.email }}</small></td>
+            <td><div class="person"><span class="av">{{ a.full_name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() }}</span><div><strong>{{ a.full_name }}</strong><small>{{ a.email }}</small></div></div></td>
             <td>{{ roleLabels[a.role] }}</td>
-            <td><span class="badge" :class="status(a)[1]">{{ status(a)[0] }}</span></td>
+            <td><span class="status" :class="status(a)[1]">{{ status(a)[0] }}</span></td>
             <td>{{ lastSeen(a.last_login_at) }}</td>
             <td class="actions">
               <template v-if="a.is_active">
-                <button v-if="a.locked_until" class="btn quiet small" type="button" @click="act(a, 'unlock')">Déverrouiller</button>
-                <button class="btn quiet small" type="button" @click="act(a, 'invite')">
+                <button v-if="a.locked_until" class="btn ghost small" type="button" @click="act(a, 'unlock')">Déverrouiller</button>
+                <button class="btn ghost small" type="button" @click="act(a, 'invite')">
                   {{ a.has_password ? 'Envoyer un lien de réinitialisation' : 'Renvoyer l’invitation' }}
                 </button>
-                <button v-if="a.id !== currentUser!.id" class="btn quiet small danger" type="button" @click="act(a, 'disable')">Désactiver</button>
+                <button v-if="a.id !== currentUser!.id" class="btn ghost small danger" type="button" @click="act(a, 'disable')">Désactiver</button>
               </template>
-              <button v-else class="btn quiet small" type="button" @click="act(a, 'enable')">Réactiver</button>
+              <button v-else class="btn ghost small" type="button" @click="act(a, 'enable')">Réactiver</button>
             </td>
           </tr>
         </tbody>
@@ -142,24 +143,29 @@ const lastSeen = (d: string | null) =>
 </template>
 
 <style scoped>
-.create { display: grid; grid-template-columns: 1.2fr 1.4fr 1fr auto; gap: 16px; align-items: end; margin-bottom: 16px; }
-.notice { margin-bottom: 16px; }
-.table-wrap { padding: 0; overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th { text-align: left; font-weight: 500; color: var(--muted); padding: 14px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-td { padding: 14px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-tr:last-child td { border-bottom: 0; }
+.create {
+  background: var(--tile); border-radius: 26px; padding: 22px; margin-bottom: 20px;
+  display: grid; grid-template-columns: 1.1fr 1.3fr 1.3fr 1fr auto; gap: 16px; align-items: end;
+}
+.create .field input, .create .field select { background: var(--surface); }
+.create-title { display: flex; align-items: center; gap: 14px; align-self: center; }
+.create-title b { display: block; font-size: 17px; font-weight: 650; }
+.create-title small { font-size: 13px; color: var(--muted); }
+.sq { width: 52px; height: 52px; border-radius: 16px; background: var(--night); color: #fff; display: grid; place-items: center; flex: none; }
+.notice { margin-bottom: 20px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px; }
+th { text-align: left; font-weight: 500; font-size: 13px; color: var(--muted); padding: 10px 12px; }
+td { padding: 14px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
+tbody tr { transition: background .2s; }
+tbody tr:hover { background: var(--frame); }
+.person { display: flex; align-items: center; gap: 12px; }
+.av { width: 40px; height: 40px; border-radius: 50%; background: var(--tile); display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; }
 td strong { display: block; font-weight: 600; }
 td small { color: var(--muted); }
-.badge { font-size: 12px; padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
-.badge.on { background: #eaf6ef; color: var(--ok); }
-.badge.wait { background: #e6f0f8; color: var(--blue-deep); }
-.badge.warn { background: #fdf3dc; color: #8a5a00; }
-.badge.off { background: #eef1f4; color: var(--muted); }
 .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-.danger { color: var(--danger); }
+.danger { color: var(--red); }
 .empty { padding: 24px; color: var(--muted); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-@media (max-width: 980px) { .create { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 560px) { .create { grid-template-columns: 1fr; } }
+@media (max-width: 1280px) { .create { grid-template-columns: 1fr 1fr; } .create-title { grid-column: 1 / -1; } }
+@media (max-width: 600px) { .create { grid-template-columns: 1fr; } }
 </style>

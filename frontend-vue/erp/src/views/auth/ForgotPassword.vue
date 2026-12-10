@@ -30,7 +30,7 @@ async function submit() {
       <p v-if="error" class="notice error" role="alert">{{ error }}</p>
       <label class="field">
         <span>Adresse email</span>
-        <input v-model.trim="email" type="email" autocomplete="username" required autofocus />
+        <input v-model.trim="email" type="email" autocomplete="username" placeholder="prenom.nom@ciacems.net" required autofocus />
       </label>
       <button class="btn" type="submit" :disabled="busy || !email">{{ busy ? 'Envoi…' : 'Envoyer le lien' }}</button>
     </template>

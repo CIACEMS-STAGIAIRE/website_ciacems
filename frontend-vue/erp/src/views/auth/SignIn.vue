@@ -109,12 +109,13 @@ function backToPassword(reason = '') {
 
 <template>
   <form v-if="step === 'password'" class="auth-form" novalidate @submit.prevent="submitPassword">
-    <h1>Connexion</h1>
-    <p class="lead">Utilisez l'adresse email professionnelle avec laquelle votre compte a été créé.</p>
+    <span class="step" aria-hidden="true"><i class="on" /><i /> Étape 1 sur 2</span>
+    <h1>Bon retour parmi nous</h1>
+    <p class="lead">Connectez-vous avec votre adresse email professionnelle.</p>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
     <label class="field">
       <span>Adresse email</span>
-      <input v-model.trim="email" type="email" autocomplete="username" required autofocus />
+      <input v-model.trim="email" type="email" autocomplete="username" placeholder="prenom.nom@ciacems.net" required autofocus />
     </label>
     <label class="field">
       <span>Mot de passe</span>
@@ -129,7 +130,8 @@ function backToPassword(reason = '') {
   </form>
 
   <form v-else class="auth-form" novalidate @submit.prevent="submitCode">
-    <h1>Code de connexion</h1>
+    <span class="step" aria-hidden="true"><i class="on" /><i class="on" /> Étape 2 sur 2</span>
+    <h1>Vérifiez vos emails</h1>
     <p class="lead">Saisissez le code à 6 chiffres envoyé à <strong>{{ maskedEmail }}</strong>. Il expire dans 10 minutes.</p>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
     <p v-if="info" class="notice info" role="status">{{ info }}</p>
@@ -157,15 +159,15 @@ function backToPassword(reason = '') {
 </template>
 
 <style scoped>
-.code { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; cursor: text; }
+.code { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; cursor: text; }
 .code input { position: absolute; inset: 0; opacity: 0; width: 100%; font-size: 16px; cursor: text; }
 .cell {
-  height: 64px; display: grid; place-items: center; font-family: var(--mono); font-size: 28px; font-weight: 500;
-  background: var(--surface); border: 1px solid var(--line); border-bottom: 3px solid var(--line); border-radius: 8px;
-  transition: border-color .15s, transform .15s;
+  height: 68px; display: grid; place-items: center; font-family: var(--mono); font-size: 28px; font-weight: 500;
+  background: var(--tile); border: 1.5px solid transparent; border-radius: 18px;
+  transition: background .2s, border-color .2s, transform .2s var(--ease), color .2s;
 }
-.cell.filled { border-bottom-color: var(--gold); }
-.code:focus-within .cell.current { border-color: var(--blue); border-bottom-color: var(--gold); transform: translateY(-2px); }
+.cell.filled { background: var(--night); color: #fff; }
+.code:focus-within .cell.current { background: var(--surface); border-color: var(--night); transform: translateY(-3px); box-shadow: 0 0 0 4px rgba(44, 133, 198, .16); }
 .code.busy .cell { opacity: .6; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

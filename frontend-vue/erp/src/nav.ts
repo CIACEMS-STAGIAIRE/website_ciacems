@@ -1,0 +1,59 @@
+import type { Role } from './api'
+import type { IconName } from './components/Icon.vue'
+
+export interface NavItem {
+  label: string
+  icon: IconName
+  to?: string
+  /** Module prévu, pas encore disponible. */
+  soon?: boolean
+}
+
+export function navFor(role: Role): { title: string; items: NavItem[] }[] {
+  const account: NavItem = { label: 'Mon compte', icon: 'user', to: '/mon-compte' }
+  if (role === 'admin' || role === 'direction') {
+    const admin: NavItem[] = role === 'admin' ? [{ label: 'Comptes', icon: 'key', to: '/comptes' }] : []
+    return [
+      {
+        title: 'Pilotage',
+        items: [
+          { label: 'Tableau de bord', icon: 'home', to: '/direction' },
+          { label: 'Projets', icon: 'folder', soon: true },
+          { label: 'Clients', icon: 'briefcase', soon: true },
+          { label: 'Personnel', icon: 'users', soon: true },
+          { label: 'Pointages', icon: 'clock', soon: true },
+          { label: 'Rapports', icon: 'chart', soon: true },
+          { label: 'Documents', icon: 'file', soon: true },
+        ],
+      },
+      { title: 'Administration', items: [...admin, account] },
+    ]
+  }
+  if (role === 'assistante') {
+    return [
+      {
+        title: 'Bureau',
+        items: [
+          { label: 'Mon bureau', icon: 'home', to: '/bureau' },
+          { label: 'Courrier', icon: 'mail', soon: true },
+          { label: 'Documents', icon: 'file', soon: true },
+          { label: 'Agenda du DG', icon: 'calendar', soon: true },
+          { label: 'Archives', icon: 'archive', soon: true },
+        ],
+      },
+      { title: 'Compte', items: [account] },
+    ]
+  }
+  return [
+    {
+      title: 'Mon travail',
+      items: [
+        { label: 'Mon espace', icon: 'home', to: '/mon-espace' },
+        { label: 'Mes tâches', icon: 'check', soon: true },
+        { label: 'Pointage', icon: 'clock', soon: true },
+        { label: 'Rapport d’activité', icon: 'chart', soon: true },
+      ],
+    },
+    { title: 'Compte', items: [account] },
+  ]
+}

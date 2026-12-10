@@ -15,7 +15,7 @@ const length = computed(() => [...props.password].length)
 
 <style scoped>
 .rules { margin: -8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.rules li::before { content: '○'; margin-right: 8px; color: var(--line); }
+.rules li::before { content: "○"; margin-right: 8px; color: var(--soft); }
 .rules li.ok { color: var(--ok); }
 .rules li.ok::before { content: '●'; color: var(--ok); }
 </style>

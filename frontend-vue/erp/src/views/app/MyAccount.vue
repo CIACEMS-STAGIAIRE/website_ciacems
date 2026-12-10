@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { api, ApiError, roleLabels } from '../../api'
 import { currentUser } from '../../session'
 import PasswordRules from '../PasswordRules.vue'
+import SecurityCard from '../../components/SecurityCard.vue'
 import './workspace.css'
 
 const current = ref('')
@@ -32,13 +33,12 @@ async function submit() {
 
 <template>
   <section>
-    <header class="ws-head">
-      <div>
-        <h1>Mon compte</h1>
-        <p>{{ currentUser!.email }}, {{ roleLabels[currentUser!.role] }}</p>
-      </div>
+    <header class="ws-head rise d1">
+      <h1>Mon compte</h1>
+      <p>{{ currentUser!.email }} · {{ roleLabels[currentUser!.role] }}</p>
     </header>
-    <form class="panel form" novalidate @submit.prevent="submit">
+    <div class="ws-layout">
+    <form class="card form rise d2" novalidate @submit.prevent="submit">
       <h2>Changer de mot de passe</h2>
       <p class="hint">Vos autres sessions (téléphone, autre ordinateur) seront fermées. Un email de confirmation vous sera envoyé.</p>
       <p v-if="done" class="notice ok" role="status">{{ done }}</p>
@@ -61,12 +61,14 @@ async function submit() {
         {{ busy ? 'Enregistrement…' : 'Changer le mot de passe' }}
       </button>
     </form>
+    <aside class="ws-aside"><SecurityCard /></aside>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.form { max-width: 520px; display: grid; gap: 18px; }
-.form h2 { font-size: 20px; font-weight: 600; }
+.form { display: grid; gap: 20px; max-width: 640px; }
+.form h2 { font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .hint { color: var(--muted); font-size: 14px; line-height: 1.55; margin-top: -10px; }
 .form .btn { justify-self: start; }
 </style>
