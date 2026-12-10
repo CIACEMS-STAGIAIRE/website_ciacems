@@ -1,9 +1,12 @@
-//! Business modules of the ERP (lot 2): clients, projects and tasks, staff, attendance.
+//! Business modules of the ERP: clients, projects and tasks, staff, attendance (lot 2),
+//! activity reports and documents (lot 3).
 
 pub mod attendance;
 pub mod clients;
 pub mod dashboard;
+pub mod documents;
 pub mod projects;
+pub mod reports;
 pub mod staff;
 
 use crate::{

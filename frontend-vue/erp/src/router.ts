@@ -36,6 +36,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'clients', component: () => import('./views/modules/ClientsPage.vue'), meta: { roles: ['admin', 'direction', 'assistante'], title: 'Clients' } },
       { path: 'personnel', component: () => import('./views/modules/StaffPage.vue'), meta: { roles: ['admin', 'direction', 'assistante'], title: 'Personnel' } },
       { path: 'pointages', component: () => import('./views/modules/AttendancePage.vue'), meta: { title: 'Pointages' } },
+      { path: 'rapports', component: () => import('./views/modules/ReportsPage.vue'), meta: { title: 'Rapports d’activité' } },
+      { path: 'documents', component: () => import('./views/modules/DocumentsPage.vue'), meta: { title: 'Documents' } },
       { path: 'comptes', component: () => import('./views/app/AdminUsers.vue'), meta: { roles: ['admin'], title: 'Comptes' } },
       { path: 'mon-compte', component: () => import('./views/app/MyAccount.vue'), meta: { title: 'Mon compte' } },
     ],

@@ -8,6 +8,16 @@ import { currentUser, homeFor, signOut } from '../../session'
 
 const router = useRouter()
 const route = useRoute()
+
+// Un lien avec filtre (/documents?vue=courrier) n'est actif que sur ce filtre ;
+// un lien simple l'est sur sa page et ses sous-pages (/projets/…), sauf quand un
+// lien filtré du menu correspond exactement à l'adresse.
+function isActive(to: string): boolean {
+  const [path, query] = to.split('?')
+  if (query) return route.fullPath === to
+  const filtered = groups.value.some((g) => g.items.some((it) => it.to?.includes('?') && it.to === route.fullPath))
+  return (route.path === path || route.path.startsWith(`${path}/`)) && !filtered
+}
 const user = computed(() => currentUser.value!)
 const groups = computed(() => navFor(user.value.role))
 const initials = computed(() =>
@@ -54,7 +64,10 @@ async function logout() {
           <template v-for="g in groups" :key="g.title">
             <span class="group lbl">{{ g.title }}</span>
             <template v-for="it in g.items" :key="it.label">
-              <RouterLink v-if="it.to" :to="it.to" class="item" :title="mini ? it.label : undefined">
+              <RouterLink
+                v-if="it.to" :to="it.to" class="item" :class="{ on: isActive(it.to) }" active-class="" exact-active-class=""
+                :aria-current="isActive(it.to) ? 'page' : undefined" :title="mini ? it.label : undefined"
+              >
                 <Icon :name="it.icon" /><span class="lbl">{{ it.label }}</span>
               </RouterLink>
               <span v-else class="item soon" :title="`${it.label} : bientôt disponible`" aria-disabled="true">
@@ -133,8 +146,8 @@ async function logout() {
 }
 .item svg { flex: none; }
 a.item:hover { background: rgba(255, 255, 255, .06); color: #fff; }
-a.item.router-link-active { color: #fff; background: rgba(255, 255, 255, .08); }
-a.item.router-link-active::before {
+a.item.on { color: #fff; background: rgba(255, 255, 255, .08); }
+a.item.on::before {
   content: ''; position: absolute; left: -16px; top: 10px; bottom: 10px; width: 4px; border-radius: 0 4px 4px 0; background: #fff;
 }
 .item.soon { color: #5f7a93; cursor: default; }

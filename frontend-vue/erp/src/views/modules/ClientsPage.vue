@@ -166,7 +166,7 @@ async function save() {
 </template>
 
 <style scoped>
-.search { min-width: min(360px, 100%); }
+.search { width: 360px; max-width: 100%; }
 .search input { background: var(--surface); }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0; background: var(--tile); border-radius: 20px; padding: 18px; }
 .facts .full { grid-column: 1 / -1; }

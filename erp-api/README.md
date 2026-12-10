@@ -44,7 +44,7 @@ Sessions : cookie `__Host-` HttpOnly, Secure, SameSite=Strict ; seul le hash du 
 expiration après 2 h d'inactivité et 12 h au maximum. Toute écriture doit venir de `APP_ORIGIN`.
 Chaque événement de sécurité est journalisé dans la table `auth_events`.
 
-## Modules (lot 2)
+## Modules (lots 2 et 3)
 
 | Module | Qui y accède |
 |---|---|
@@ -53,9 +53,20 @@ Chaque événement de sécurité est journalisé dans la table `auth_events`.
 | Clients | administrateur, direction, assistante |
 | Personnel | lecture : administrateur, direction, assistante ; modification de la fiche et du rôle : administrateur |
 | Pointages | chacun pointe pour soi ; la vue de l'équipe est réservée à la direction et à l'assistante |
+| Rapports d'activité | chacun rédige le sien (un par semaine, lundi → dimanche) ; la direction lit, valide ou renvoie avec un commentaire obligatoire |
+| Documents | dépôt, modification, archivage : administrateur, direction, assistante ; lecture : tous, sauf les documents « direction » ; suppression définitive : administrateur |
 
 `OFFICE_IPS` limite le pointage aux IP publiques du bureau (vide = partout) ; `WORKDAY_START` fixe l'heure
 d'arrivée attendue (heure d'Abidjan) au-delà de laquelle un pointage compte comme un retard.
+
+Rapports : brouillon → remis → validé, ou « à revoir » (retour au rédacteur, qui corrige puis remet).
+Un rapport remis ou validé n'est plus modifiable par son auteur.
+
+Documents : les fichiers sont stockés hors de la base, dans `DOCUMENTS_DIR` (nom = identifiant, jamais le nom
+d'origine), avec leur empreinte SHA-256. Taille maximale `DOCUMENT_MAX_MB` (25 Mo par défaut). Types acceptés :
+PDF, images (PNG, JPEG, WebP), Word, Excel, PowerPoint, OpenDocument, ZIP, texte et CSV ; le type est vérifié sur
+le contenu réel du fichier, pas seulement sur l'extension. Seuls PDF et images s'ouvrent dans le navigateur, le
+reste est toujours téléchargé.
 
 ## Déploiement (Dokploy)
 
@@ -65,8 +76,11 @@ d'arrivée attendue (heure d'Abidjan) au-delà de laquelle un pointage compte co
    `MAIL_TRANSPORT=smtp`, SMTP Hostinger (`smtp.hostinger.com`, 465, `SMTP_TLS=implicit`),
    `PASSWORD_PEPPER` long et aléatoire (à ne jamais changer), `TRUSTED_PROXY_HOPS=2` (Traefik puis Nginx),
    `OFFICE_IPS` = IP publique de la box du bureau.
+   **Volume persistant** monté sur `/data/documents` (Dokploy → Advanced → Volumes), à inclure dans les
+   sauvegardes avec la base : sans lui, les documents disparaissent à chaque redéploiement.
 3. Application `erp-web` : `frontend-vue/Dockerfile.erp`, domaine `erp.ciacems.net` (HTTPS Traefik).
-   `ERP_API_UPSTREAM` vaut `http://erp-api:8080` par défaut.
+   `ERP_API_UPSTREAM` vaut `http://erp-api:8080` par défaut. Nginx accepte 30 Mo sur `/api/documents`
+   (64 Ko ailleurs) : à relever en même temps que `DOCUMENT_MAX_MB`.
 4. Premier compte : `docker exec -it <conteneur erp-api> erp-api create-admin --email … --name "…"`.
 
 `MAIL_FROM` doit être une adresse de la boîte Hostinger utilisée (sinon l'envoi est refusé).

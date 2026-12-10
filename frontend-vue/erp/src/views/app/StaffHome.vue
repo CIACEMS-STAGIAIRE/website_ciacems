@@ -9,8 +9,8 @@ const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'check', name: 'Mes tâches', text: 'Ce qui vous est assigné, par projet et par échéance', to: '/mes-taches' },
   { icon: 'clock', name: 'Mon pointage', text: 'Pointer votre arrivée et votre départ', to: '/pointages' },
   { icon: 'folder', name: 'Mes projets', text: 'Les projets auxquels vous participez', to: '/projets' },
-  { icon: 'chart', name: 'Mon rapport', text: 'Rédiger et remettre le rapport de la semaine' },
-  { icon: 'file', name: 'Documents', text: 'Les documents partagés avec vous' },
+  { icon: 'chart', name: 'Mon rapport', text: 'Rédiger et remettre le rapport de la semaine', to: '/rapports' },
+  { icon: 'file', name: 'Documents', text: 'Les documents partagés avec vous', to: '/documents' },
 ]
 </script>
 

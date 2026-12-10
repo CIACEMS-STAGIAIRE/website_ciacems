@@ -21,7 +21,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{attendance, clients, dashboard, projects, staff},
+    modules::{attendance, clients, dashboard, documents, projects, reports, staff},
     state::AppState,
 };
 
@@ -56,7 +56,20 @@ pub fn build_router(state: AppState) -> Router {
         .route("/attendance", get(attendance::day))
         .route("/attendance/me", get(attendance::mine))
         .route("/attendance/check-in", post(attendance::check_in))
-        .route("/attendance/check-out", post(attendance::check_out));
+        .route("/attendance/check-out", post(attendance::check_out))
+        .route("/reports", get(reports::team))
+        .route("/reports/mine", get(reports::mine).put(reports::save_mine))
+        .route("/reports/{id}", get(reports::get))
+        .route("/reports/{id}/review", post(reports::review))
+        .route(
+            "/documents",
+            get(documents::list)
+                .post(documents::upload)
+                // Room for the file and the form fields around it.
+                .layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
+        )
+        .route("/documents/{id}", get(documents::get).put(documents::update).delete(documents::delete))
+        .route("/documents/{id}/file", get(documents::file));
 
     Router::new()
         .nest("/api", api)

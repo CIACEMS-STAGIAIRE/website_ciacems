@@ -6,9 +6,10 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.105"
 argon2 = "0.6.0"
-axum = { version = "0.8.9", features = ["macros"] }
+axum = { version = "0.8.9", features = ["macros", "multipart"] }
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 base64 = "0.23.1"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 hex = "0.4.3"
 lettre = { version = "0.11.26", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder", "hostname"] }
 rand = "0.10.5"

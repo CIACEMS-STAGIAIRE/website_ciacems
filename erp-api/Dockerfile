@@ -8,9 +8,12 @@ COPY src ./src
 RUN cargo build --release --locked
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 erp
+RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 erp \
+    && mkdir -p /data/documents && chown erp:erp /data/documents
 COPY --from=build /src/target/release/erp-api /usr/local/bin/erp-api
 USER erp
 EXPOSE 8080
-ENV BIND_ADDR=0.0.0.0:8080
+ENV BIND_ADDR=0.0.0.0:8080 DOCUMENTS_DIR=/data/documents
+# Documents déposés dans l'ERP : à monter sur un volume persistant (et à sauvegarder).
+VOLUME /data/documents
 ENTRYPOINT ["erp-api"]

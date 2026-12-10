@@ -107,6 +107,10 @@ pub struct Config {
     pub office_ips: Vec<std::net::IpAddr>,
     /// Start of the working day (Abidjan time, HH:MM). Later arrivals count as late.
     pub workday_start: String,
+    /// Folder where uploaded documents are stored (a persistent volume in production).
+    pub documents_dir: std::path::PathBuf,
+    /// Largest accepted document, in bytes.
+    pub document_max_bytes: usize,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -180,6 +184,14 @@ impl Config {
                 }
                 v
             },
+            documents_dir: var("DOCUMENTS_DIR").unwrap_or_else(|| "./data/documents".into()).into(),
+            document_max_bytes: {
+                let mb: usize = parse_or("DOCUMENT_MAX_MB", 25)?;
+                if !(1..=100).contains(&mb) {
+                    bail!("DOCUMENT_MAX_MB must be between 1 and 100");
+                }
+                mb * 1024 * 1024
+            },
         })
     }
 
@@ -202,6 +214,8 @@ impl Config {
             limits: AuthLimits::default(),
             office_ips: Vec::new(),
             workday_start: "08:30".into(),
+            documents_dir: std::env::temp_dir().join(format!("erp-docs-{}", uuid::Uuid::new_v4())),
+            document_max_bytes: 1024 * 1024,
         }
     }
 

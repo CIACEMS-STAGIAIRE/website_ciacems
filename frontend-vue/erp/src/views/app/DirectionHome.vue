@@ -20,6 +20,8 @@ interface Dashboard {
   clients_active: number
   hours: { day: string; hours: number; people: number }[]
   my_tasks: MyTask[]
+  reports_pending: number
+  documents_recent: number
 }
 interface Account {
   id: string
@@ -45,7 +47,7 @@ onMounted(async () => {
 
 const pending = computed(() => accounts.value.filter((a) => a.is_active && !a.has_password))
 const locked = computed(() => accounts.value.filter((a) => a.is_active && a.locked_until))
-const attention = computed(() => (dash.value?.tasks_overdue ?? 0) + pending.value.length + locked.value.length)
+const attention = computed(() => (dash.value?.tasks_overdue ?? 0) + (dash.value?.reports_pending ?? 0) + pending.value.length + locked.value.length)
 
 const kpis = computed<{ icon: IconName; value: string; label: string; to: string; warn?: boolean }[]>(() => {
   const d = dash.value
@@ -64,8 +66,8 @@ const modules: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'briefcase', name: 'Clients', text: 'Fiches, contacts et projets liés', to: '/clients' },
   { icon: 'users', name: 'Personnel', text: 'Postes, contrats, périodes de stage', to: '/personnel' },
   { icon: 'clock', name: 'Pointages', text: 'Arrivées, départs et retards', to: '/pointages' },
-  { icon: 'chart', name: 'Rapports d’activité', text: 'Rapports hebdomadaires remis par l’équipe' },
-  { icon: 'file', name: 'Documents', text: 'Courriers, contrats et archives de l’assistante' },
+  { icon: 'chart', name: 'Rapports d’activité', text: 'Rapports hebdomadaires remis par l’équipe', to: '/rapports' },
+  { icon: 'file', name: 'Documents', text: 'Courriers, contrats, devis, factures et archives', to: '/documents' },
 ]
 </script>
 
@@ -102,7 +104,7 @@ const modules: { icon: IconName; name: string; text: string; to?: string }[] = [
         </section>
 
         <section class="card rise d5">
-          <div class="card-head"><div><h2>Modules</h2><p>Rapports d’activité et Documents arrivent au prochain lot.</p></div></div>
+          <div class="card-head"><div><h2>Modules</h2><p>Tous les modules de l’ERP interne.</p></div></div>
           <div class="modules">
             <component :is="m.to ? 'RouterLink' : 'div'" v-for="m in modules" :key="m.name" :to="m.to" class="module" style="text-decoration: none; color: inherit">
               <span class="m-icon"><Icon :name="m.icon" /></span>
@@ -116,11 +118,15 @@ const modules: { icon: IconName; name: string; text: string; to?: string }[] = [
       <aside class="ws-aside">
         <section class="rise d3" style="display: grid; gap: 16px">
           <div class="aside-title"><h2>À faire</h2><RouterLink to="/mes-taches" class="muted" style="font-size: 13px">Toutes mes tâches</RouterLink></div>
-          <div v-if="dash && !dash.my_tasks.length && !pending.length && !locked.length" class="empty">Rien en attente pour vous.</div>
+          <div v-if="dash && !dash.my_tasks.length && !dash.reports_pending && !pending.length && !locked.length" class="empty">Rien en attente pour vous.</div>
           <div class="todos">
             <RouterLink v-for="a in locked" :key="a.id" to="/comptes" class="todo">
               <span class="sq"><Icon name="unlock" /></span>
               <div><b>Débloquer {{ a.full_name }}</b><small class="warn">Compte verrouillé après plusieurs échecs</small></div>
+            </RouterLink>
+            <RouterLink v-if="dash?.reports_pending" to="/rapports" class="todo">
+              <span class="sq"><Icon name="chart" /></span>
+              <div><b>{{ dash.reports_pending }} rapport(s) d’activité à lire</b><small>Remis par l’équipe, en attente de validation</small></div>
             </RouterLink>
             <RouterLink v-for="t in dash?.my_tasks ?? []" :key="t.id" :to="`/projets/${t.project_id}`" class="todo">
               <span class="sq"><Icon name="check" /></span>

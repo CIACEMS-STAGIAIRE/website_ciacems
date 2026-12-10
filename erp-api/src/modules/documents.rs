@@ -1,0 +1,453 @@
+//! Documents: mail, contracts, quotes, invoices… stored on disk, described in the database.
+//!
+//! The file type is decided by the server from the extension *and* the first bytes:
+//! what the browser claims is ignored. Files are stored under a random name, outside
+//! any web root, and only served through `/documents/{id}/file` after a permission check.
+
+use std::path::PathBuf;
+
+use axum::{
+    Json,
+    body::Body,
+    extract::{Multipart, Path, Query, State},
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::FromRow;
+use time::{Date, OffsetDateTime};
+use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
+
+use super::{one_of, opt_text, req_text, require_roles};
+use crate::{
+    auth::CurrentUser,
+    error::{AppError, AppResult},
+    state::AppState,
+    users::Role,
+};
+
+pub const CATEGORIES: &[&str] =
+    &["courrier_entrant", "courrier_sortant", "contrat", "devis", "facture", "administratif", "rh", "technique", "autre"];
+const VISIBILITIES: &[&str] = &["equipe", "direction"];
+/// Who files documents and sees those reserved to the direction.
+const OFFICE: &[Role] = &[Role::Admin, Role::Direction, Role::Assistante];
+
+fn is_office(me: &CurrentUser) -> bool {
+    matches!(me.role(), Some(Role::Admin | Role::Direction | Role::Assistante))
+}
+
+/// Accepted types: extension → (MIME type, check of the first bytes).
+fn detect(file_name: &str, head: &[u8]) -> Option<&'static str> {
+    let ext = file_name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
+    let zip = head.starts_with(b"PK\x03\x04");
+    let ole = head.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]);
+    // Plain text: no NUL byte in the first kilobytes (binary files nearly always have some).
+    let text = !head.is_empty() && !head.contains(&0);
+    let (mime, ok) = match ext.as_str() {
+        "pdf" => ("application/pdf", head.starts_with(b"%PDF-")),
+        "png" => ("image/png", head.starts_with(b"\x89PNG\r\n\x1a\n")),
+        "jpg" | "jpeg" => ("image/jpeg", head.starts_with(&[0xFF, 0xD8, 0xFF])),
+        "webp" => ("image/webp", head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP"),
+        "docx" => ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", zip),
+        "xlsx" => ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", zip),
+        "pptx" => ("application/vnd.openxmlformats-officedocument.presentationml.presentation", zip),
+        "odt" => ("application/vnd.oasis.opendocument.text", zip),
+        "ods" => ("application/vnd.oasis.opendocument.spreadsheet", zip),
+        "zip" => ("application/zip", zip),
+        "doc" => ("application/msword", ole),
+        "xls" => ("application/vnd.ms-excel", ole),
+        "txt" => ("text/plain; charset=utf-8", text),
+        "csv" => ("text/csv; charset=utf-8", text),
+        _ => return None,
+    };
+    ok.then_some(mime)
+}
+
+/// Types the browser may display in a tab; everything else is downloaded.
+fn viewable(mime: &str) -> bool {
+    matches!(mime, "application/pdf" | "image/png" | "image/jpeg" | "image/webp")
+}
+
+fn path_of(state: &AppState, id: Uuid) -> PathBuf {
+    state.config.documents_dir.join(id.to_string())
+}
+
+#[derive(Serialize, FromRow)]
+pub struct Document {
+    pub id: Uuid,
+    pub title: String,
+    pub category: String,
+    pub reference: Option<String>,
+    pub description: Option<String>,
+    pub doc_date: Option<Date>,
+    pub visibility: String,
+    pub client_id: Option<Uuid>,
+    pub client_name: Option<String>,
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
+    pub file_name: String,
+    pub mime: String,
+    pub size_bytes: i64,
+    pub is_archived: bool,
+    pub uploaded_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+macro_rules! document_select {
+    ($tail:literal) => {
+        concat!(
+            "SELECT d.id, d.title, d.category, d.reference, d.description, d.doc_date, d.visibility,
+                    d.client_id, c.name AS client_name, d.project_id, p.name AS project_name,
+                    d.file_name, d.mime, d.size_bytes, d.is_archived, u.full_name AS uploaded_by_name, d.created_at
+             FROM documents d
+             LEFT JOIN clients c ON c.id = d.client_id
+             LEFT JOIN projects p ON p.id = d.project_id
+             LEFT JOIN users u ON u.id = d.uploaded_by ",
+            $tail
+        )
+    };
+}
+
+#[derive(Deserialize)]
+pub struct ListQuery {
+    pub q: Option<String>,
+    pub category: Option<String>,
+    pub client_id: Option<Uuid>,
+    pub project_id: Option<Uuid>,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// Documents the caller may see, newest first, with optional search and filters.
+pub async fn list(State(state): State<AppState>, me: CurrentUser, Query(q): Query<ListQuery>) -> AppResult<Json<Value>> {
+    let search = q.q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).map(|s| {
+        // LIKE wildcards typed by the user are taken literally.
+        format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
+    });
+    let rows: Vec<Document> = sqlx::query_as(document_select!(
+        "WHERE d.is_archived = $1
+           AND ($2 OR d.visibility = 'equipe')
+           AND ($3::text IS NULL OR lower(d.title || ' ' || coalesce(d.reference, '') || ' ' || coalesce(d.description, '')
+                || ' ' || d.file_name || ' ' || coalesce(c.name, '')) LIKE $3)
+           AND ($4::text IS NULL OR d.category = $4)
+           AND ($5::uuid IS NULL OR d.client_id = $5)
+           AND ($6::uuid IS NULL OR d.project_id = $6)
+         ORDER BY coalesce(d.doc_date, d.created_at::date) DESC, d.created_at DESC
+         LIMIT 500"
+    ))
+    .bind(q.archived)
+    .bind(is_office(&me))
+    .bind(search)
+    .bind(q.category.filter(|c| !c.is_empty()))
+    .bind(q.client_id)
+    .bind(q.project_id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(json!({ "documents": rows })))
+}
+
+/// Metadata sent with the file or on edit.
+#[derive(Deserialize, Default)]
+pub struct Meta {
+    pub title: Option<String>,
+    pub category: Option<String>,
+    pub reference: Option<String>,
+    pub description: Option<String>,
+    pub doc_date: Option<Date>,
+    pub visibility: Option<String>,
+    pub client_id: Option<Uuid>,
+    pub project_id: Option<Uuid>,
+    pub is_archived: Option<bool>,
+}
+
+struct CleanMeta {
+    title: String,
+    category: String,
+    reference: Option<String>,
+    description: Option<String>,
+    doc_date: Option<Date>,
+    visibility: String,
+    client_id: Option<Uuid>,
+    project_id: Option<Uuid>,
+}
+
+async fn clean(state: &AppState, m: Meta, fallback_title: &str) -> AppResult<CleanMeta> {
+    let title = match opt_text(m.title, 200, "Le titre")? {
+        Some(t) => t,
+        None => req_text(fallback_title.to_owned(), 200, "Le titre")?,
+    };
+    if let Some(c) = m.client_id {
+        let found: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM clients WHERE id = $1").bind(c).fetch_optional(&state.pool).await?;
+        found.ok_or_else(|| AppError::BadRequest("Client introuvable.".into()))?;
+    }
+    if let Some(p) = m.project_id {
+        let found: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM projects WHERE id = $1").bind(p).fetch_optional(&state.pool).await?;
+        found.ok_or_else(|| AppError::BadRequest("Projet introuvable.".into()))?;
+    }
+    Ok(CleanMeta {
+        title,
+        category: one_of(m.category.as_deref().unwrap_or("autre"), CATEGORIES, "Catégorie")?,
+        reference: opt_text(m.reference, 80, "La référence")?,
+        description: opt_text(m.description, 4000, "La description")?,
+        doc_date: m.doc_date,
+        visibility: one_of(m.visibility.as_deref().unwrap_or("equipe"), VISIBILITIES, "Visibilité")?,
+        client_id: m.client_id,
+        project_id: m.project_id,
+    })
+}
+
+/// File name as shown to people: no path, no control characters, bounded length.
+fn safe_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_owned();
+    let cleaned: String = cleaned.chars().rev().take(150).collect::<Vec<_>>().into_iter().rev().collect();
+    if cleaned.is_empty() { "document".into() } else { cleaned }
+}
+
+fn bad(msg: &str) -> AppError {
+    AppError::BadRequest(msg.to_owned())
+}
+
+/// Multipart upload: one `file` part plus the metadata fields.
+pub async fn upload(State(state): State<AppState>, me: CurrentUser, mut form: Multipart) -> AppResult<(StatusCode, Json<Value>)> {
+    require_roles(&me, OFFICE)?;
+    let id = Uuid::new_v4();
+    tokio::fs::create_dir_all(&state.config.documents_dir).await.map_err(|e| AppError::Internal(e.into()))?;
+    let tmp = state.config.documents_dir.join(format!(".{id}.part"));
+    let result = receive(&state, &me, id, &tmp, &mut form).await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+    result
+}
+
+async fn receive(
+    state: &AppState,
+    me: &CurrentUser,
+    id: Uuid,
+    tmp: &std::path::Path,
+    form: &mut Multipart,
+) -> AppResult<(StatusCode, Json<Value>)> {
+    let max = state.config.document_max_bytes;
+    let too_big = || AppError::BadRequest(format!("Fichier trop lourd : {} Mo au plus.", max / (1024 * 1024)));
+    let mut meta = Meta::default();
+    let mut file: Option<(String, usize, String, Vec<u8>)> = None; // name, size, sha256, first bytes
+    while let Some(mut field) = form.next_field().await.map_err(|_| bad("Envoi interrompu ou trop lourd."))? {
+        let name = field.name().unwrap_or("").to_owned();
+        if name == "file" {
+            if file.is_some() {
+                return Err(bad("Un seul fichier par envoi."));
+            }
+            let file_name = safe_name(field.file_name().unwrap_or(""));
+            let mut out = tokio::fs::File::create(tmp).await.map_err(|e| AppError::Internal(e.into()))?;
+            let mut hasher = Sha256::new();
+            let mut size = 0usize;
+            let mut head = Vec::with_capacity(4096);
+            while let Some(chunk) = field.chunk().await.map_err(|_| too_big())? {
+                size += chunk.len();
+                if size > max {
+                    return Err(too_big());
+                }
+                if head.len() < 4096 {
+                    head.extend_from_slice(&chunk[..chunk.len().min(4096 - head.len())]);
+                }
+                hasher.update(&chunk);
+                out.write_all(&chunk).await.map_err(|e| AppError::Internal(e.into()))?;
+            }
+            out.flush().await.map_err(|e| AppError::Internal(e.into()))?;
+            file = Some((file_name, size, hex::encode(hasher.finalize()), head));
+            continue;
+        }
+        let value = field.text().await.map_err(|_| bad("Formulaire invalide."))?;
+        if value.len() > 8000 {
+            return Err(bad("Formulaire invalide."));
+        }
+        let text = Some(value.clone()).filter(|v| !v.trim().is_empty());
+        let uuid = |v: &str| v.trim().parse::<Uuid>().map_err(|_| bad("Identifiant invalide."));
+        match name.as_str() {
+            "title" => meta.title = text,
+            "category" => meta.category = text,
+            "reference" => meta.reference = text,
+            "description" => meta.description = text,
+            "visibility" => meta.visibility = text,
+            "doc_date" => {
+                meta.doc_date = match text {
+                    Some(v) => Some(
+                        Date::parse(v.trim(), time::macros::format_description!("[year]-[month]-[day]")).map_err(|_| bad("Date invalide."))?,
+                    ),
+                    None => None,
+                }
+            }
+            "client_id" => meta.client_id = text.as_deref().map(uuid).transpose()?,
+            "project_id" => meta.project_id = text.as_deref().map(uuid).transpose()?,
+            _ => {}
+        }
+    }
+    let Some((file_name, size, sha256, head)) = file else { return Err(bad("Choisissez un fichier.")) };
+    if size == 0 {
+        return Err(bad("Le fichier est vide."));
+    }
+    let mime = detect(&file_name, &head).ok_or_else(|| {
+        bad("Type de fichier refusé ou contenu qui ne correspond pas à l'extension. Acceptés : PDF, images (PNG, JPG, WebP), Word, Excel, PowerPoint, OpenDocument, ZIP, TXT, CSV.")
+    })?;
+    let fallback = file_name.rsplit_once('.').map(|(b, _)| b).unwrap_or(&file_name).to_owned();
+    let m = clean(state, meta, &fallback).await?;
+    tokio::fs::rename(tmp, path_of(state, id)).await.map_err(|e| AppError::Internal(e.into()))?;
+    let inserted = sqlx::query(
+        "INSERT INTO documents (id, title, category, reference, description, doc_date, visibility, client_id, project_id,
+                                file_name, mime, size_bytes, sha256, uploaded_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+    )
+    .bind(id)
+    .bind(&m.title)
+    .bind(&m.category)
+    .bind(&m.reference)
+    .bind(&m.description)
+    .bind(m.doc_date)
+    .bind(&m.visibility)
+    .bind(m.client_id)
+    .bind(m.project_id)
+    .bind(&file_name)
+    .bind(mime)
+    .bind(size as i64)
+    .bind(&sha256)
+    .bind(me.id)
+    .execute(&state.pool)
+    .await;
+    if let Err(e) = inserted {
+        let _ = tokio::fs::remove_file(path_of(state, id)).await;
+        return Err(e.into());
+    }
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
+}
+
+async fn visible(state: &AppState, me: &CurrentUser, id: Uuid) -> AppResult<Document> {
+    let d: Document = sqlx::query_as(document_select!("WHERE d.id = $1"))
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if d.visibility == "direction" && !is_office(me) {
+        return Err(AppError::NotFound);
+    }
+    Ok(d)
+}
+
+pub async fn get(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+    Ok(Json(json!({ "document": visible(&state, &me, id).await? })))
+}
+
+#[derive(Deserialize)]
+pub struct FileQuery {
+    #[serde(default)]
+    pub download: bool,
+}
+
+/// Serves the file. PDF and images open in the browser unless `?download=true`;
+/// every other type is always downloaded.
+pub async fn file(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<FileQuery>,
+) -> AppResult<Response> {
+    let d = visible(&state, &me, id).await?;
+    let f = tokio::fs::File::open(path_of(&state, id)).await.map_err(|e| AppError::Internal(e.into()))?;
+    let inline = viewable(&d.mime) && !q.download;
+    // RFC 6266 / 5987: an ASCII fallback plus the exact UTF-8 name.
+    let ascii: String = d.file_name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
+    let encoded: String = d
+        .file_name
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect();
+    let disposition = format!("{}; filename=\"{ascii}\"; filename*=UTF-8''{encoded}", if inline { "inline" } else { "attachment" });
+    let mut res = Body::from_stream(tokio_util_stream(f)).into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(if inline { mime_static(&d.mime) } else { "application/octet-stream" }));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(d.size_bytes as u64));
+    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&disposition).map_err(|e| AppError::Internal(e.into()))?);
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    Ok(res)
+}
+
+fn mime_static(m: &str) -> &'static str {
+    match m {
+        "application/pdf" => "application/pdf",
+        "image/png" => "image/png",
+        "image/jpeg" => "image/jpeg",
+        "image/webp" => "image/webp",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Reads the file in chunks without loading it whole in memory.
+fn tokio_util_stream(f: tokio::fs::File) -> impl futures_util::Stream<Item = std::io::Result<Vec<u8>>> {
+    use tokio::io::AsyncReadExt;
+    futures_util::stream::unfold(Some(f), |state| async move {
+        let mut f = state?;
+        let mut buf = vec![0u8; 64 * 1024];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok(buf), Some(f)))
+            }
+            Err(e) => Some((Err(e), None)),
+        }
+    })
+}
+
+/// Edits the description, or archives / restores a document.
+pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, Json(m): Json<Meta>) -> AppResult<StatusCode> {
+    require_roles(&me, OFFICE)?;
+    let archived = m.is_archived;
+    let c = clean(&state, m, "").await?;
+    let r = sqlx::query(
+        "UPDATE documents SET title = $2, category = $3, reference = $4, description = $5, doc_date = $6, visibility = $7,
+                client_id = $8, project_id = $9, is_archived = coalesce($10, is_archived), updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&c.title)
+    .bind(&c.category)
+    .bind(&c.reference)
+    .bind(&c.description)
+    .bind(c.doc_date)
+    .bind(&c.visibility)
+    .bind(c.client_id)
+    .bind(c.project_id)
+    .bind(archived)
+    .execute(&state.pool)
+    .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Permanent deletion, administrator only (others archive).
+pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+    me.require(Role::Admin)?;
+    let r = sqlx::query("DELETE FROM documents WHERE id = $1").bind(id).execute(&state.pool).await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    if let Err(e) = tokio::fs::remove_file(path_of(&state, id)).await {
+        tracing::warn!(%id, error = %e, "document file not removed");
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Number of documents filed in the last 7 days (dashboard).
+pub async fn recent_count(state: &AppState) -> AppResult<i64> {
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM documents WHERE created_at > now() - interval '7 days' AND NOT is_archived")
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(n)
+}

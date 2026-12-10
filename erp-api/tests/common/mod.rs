@@ -73,6 +73,19 @@ impl App {
         Res { status, body, cookies }
     }
 
+    /// Raw request: any body and content type; returns status, headers and bytes.
+    pub async fn raw(&self, method: &str, path: &str, content_type: Option<&str>, body: Vec<u8>, cookies: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let mut req = Request::builder().method(method).uri(path).header(header::ORIGIN, ORIGIN).header(header::COOKIE, cookies);
+        if let Some(ct) = content_type {
+            req = req.header(header::CONTENT_TYPE, ct);
+        }
+        let mut req = req.body(Body::from(body)).unwrap();
+        req.extensions_mut().insert(ConnectInfo("10.2.0.1:40000".parse::<SocketAddr>().unwrap()));
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let (parts, body) = res.into_parts();
+        (parts.status, parts.headers, body.collect().await.unwrap().to_bytes().to_vec())
+    }
+
     pub fn last_email_to(&self, to: &str) -> Email {
         self.outbox.lock().unwrap().iter().rev().find(|e| e.to == to).cloned().expect("an email")
     }

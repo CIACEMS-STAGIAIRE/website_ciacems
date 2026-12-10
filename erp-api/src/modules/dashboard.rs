@@ -65,5 +65,7 @@ pub async fn direction(State(state): State<AppState>, me: CurrentUser) -> AppRes
         "clients_active": c.clients_active,
         "hours": hours,
         "my_tasks": my_tasks_rows(&state, me.id, 5).await?,
+        "reports_pending": super::reports::pending_count(&state).await?,
+        "documents_recent": super::documents::recent_count(&state).await?,
     })))
 }

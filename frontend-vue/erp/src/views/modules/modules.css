@@ -3,6 +3,11 @@
 .page-head h1 { font-size: clamp(30px, 3.2vw, 44px); font-weight: 700; letter-spacing: -.04em; line-height: 1.05; }
 .page-head p { color: var(--muted); font-size: 15px; margin-top: 8px; line-height: 1.5; max-width: 62ch; }
 .page-head .btn { gap: 8px; }
+/* Les actions d'en-tête passent sous la barre du haut (calendrier, notifications, avatar). */
+@media (min-width: 961px) {
+  .page-head { align-items: flex-start; }
+  .page-head > :not(:first-child) { margin-top: 72px; }
+}
 .back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; text-decoration: none; margin-bottom: 10px; }
 .back:hover { color: var(--ink); }
 
@@ -15,7 +20,7 @@ table.data { width: 100%; border-collapse: collapse; font-size: 14px; min-width:
 .data tr.clickable { cursor: pointer; }
 .data td strong { display: block; font-weight: 600; }
 .data td small { color: var(--muted); }
-.data .num { text-align: right; font-variant-numeric: tabular-nums; }
+.data .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .person { display: flex; align-items: center; gap: 12px; }
 .row-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .notice { margin-bottom: 20px; }

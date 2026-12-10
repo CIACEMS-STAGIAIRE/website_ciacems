@@ -4,9 +4,9 @@ import { useRouter } from 'vue-router'
 import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
-import { fmtDate, initials, nullify, priorities, projectStatus, taskStatus } from '../../labels'
+import { docCategories, fmtDate, fmtSize, initials, nullify, priorities, projectStatus, taskStatus } from '../../labels'
 import { currentUser } from '../../session'
-import type { Person, Project, Task } from '../../types'
+import type { Doc, Person, Project, Task } from '../../types'
 import '../app/workspace.css'
 import './modules.css'
 
@@ -40,6 +40,11 @@ async function load() {
   }
 }
 onMounted(load)
+
+const docs = ref<Doc[]>([])
+onMounted(async () => {
+  docs.value = (await api<{ documents: Doc[] }>(`/documents?project_id=${props.id}`).catch(() => ({ documents: [] }))).documents
+})
 
 const roots = computed(() => tasks.value.filter((t) => !t.parent_id && (showDone.value || t.status !== 'termine')))
 const childrenOf = (id: string) => tasks.value.filter((t) => t.parent_id === id)
@@ -249,6 +254,16 @@ async function removeProject() {
           <section v-if="project.description" class="card rise d4">
             <div class="card-head"><h2>Description</h2></div>
             <p class="desc">{{ project.description }}</p>
+          </section>
+          <section class="card rise d4">
+            <div class="card-head"><div><h2>Documents</h2><p>{{ docs.length }} lié(s) au projet</p></div></div>
+            <p v-if="!docs.length" class="empty">Aucun document. Lors du dépôt d’un document, choisissez ce projet pour le retrouver ici.</p>
+            <div class="modules">
+              <a v-for="d in docs" :key="d.id" :href="`/api/documents/${d.id}/file`" target="_blank" rel="noopener" class="module" style="text-decoration: none; color: inherit">
+                <span class="m-icon"><Icon name="file" /></span>
+                <div><b>{{ d.title }}</b><small>{{ docCategories[d.category] }} · {{ fmtSize(d.size_bytes) }}</small></div>
+              </a>
+            </div>
           </section>
           <button v-if="me.role === 'admin'" class="btn ghost del rise d5" type="button" @click="removeProject">Supprimer le projet</button>
         </aside>

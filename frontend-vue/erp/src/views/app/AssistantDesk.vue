@@ -6,15 +6,15 @@ import { greeting, today } from './greeting'
 import './workspace.css'
 
 const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
+  { icon: 'mail', name: 'Courrier', text: 'Enregistrer le courrier reçu et envoyé', to: '/documents?vue=courrier' },
+  { icon: 'file', name: 'Documents', text: 'Déposer et retrouver un document par nom, date ou client', to: '/documents' },
   { icon: 'clock', name: 'Pointages', text: 'Qui est arrivé, qui est en retard aujourd’hui', to: '/pointages' },
   { icon: 'briefcase', name: 'Clients', text: 'Fiches, contacts et projets de chaque client', to: '/clients' },
   { icon: 'users', name: 'Personnel', text: 'Postes, contrats et périodes de stage', to: '/personnel' },
   { icon: 'scan', name: 'Scanner', text: 'Numériser un courrier et le ranger directement dans le bon dossier' },
   { icon: 'printer', name: 'Imprimer', text: 'Envoyer un document à l’imprimante du bureau' },
   { icon: 'pen', name: 'Nouveau document', text: 'Lettre, note ou attestation à partir d’un modèle CIACEMS' },
-  { icon: 'mail', name: 'Courrier', text: 'Enregistrer le courrier reçu et envoyé' },
   { icon: 'calendar', name: 'Agenda du DG', text: 'Rendez-vous et réunions de la direction' },
-  { icon: 'archive', name: 'Archives', text: 'Retrouver un document par nom, date ou client' },
 ]
 </script>
 

@@ -36,6 +36,45 @@ export const contracts: Record<string, string> = {
   consultant: 'Consultant',
 }
 
+export const reportStatus: Record<string, [string, string]> = {
+  brouillon: ['Brouillon', 'off'],
+  soumis: ['Remis', 'next'],
+  a_revoir: ['À revoir', 'warn'],
+  valide: ['Validé', 'ok'],
+}
+
+export const docCategories: Record<string, string> = {
+  courrier_entrant: 'Courrier reçu',
+  courrier_sortant: 'Courrier envoyé',
+  contrat: 'Contrat',
+  devis: 'Devis',
+  facture: 'Facture',
+  administratif: 'Administratif',
+  rh: 'Ressources humaines',
+  technique: 'Technique',
+  autre: 'Autre',
+}
+
+export function fmtSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`
+  return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`
+}
+
+/** « du 7 au 13 déc. » for the week starting on `monday` (YYYY-MM-DD). */
+export function weekLabel(monday: string): string {
+  const start = new Date(`${monday}T12:00:00Z`)
+  const end = new Date(start.getTime() + 6 * 864e5)
+  const opts = { timeZone: 'UTC', day: 'numeric', month: 'short' } as const
+  const sameMonth = start.getUTCMonth() === end.getUTCMonth()
+  const a = start.toLocaleDateString('fr-FR', sameMonth ? { timeZone: 'UTC', day: 'numeric' } : opts)
+  return `du ${a} au ${end.toLocaleDateString('fr-FR', opts)}`
+}
+
+export function addDays(iso: string, days: number): string {
+  return new Date(new Date(`${iso}T12:00:00Z`).getTime() + days * 864e5).toISOString().slice(0, 10)
+}
+
 const TZ = 'Africa/Abidjan'
 
 export function fmtDate(d?: string | null, withYear = false): string {
