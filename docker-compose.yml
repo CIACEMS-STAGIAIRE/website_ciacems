@@ -1,0 +1,81 @@
+# ERP CIACEMS en local : PostgreSQL 18 + API (Rust) + interface (Nginx).
+#
+#   cp .env.compose.example .env      # puis remplir les secrets (voir le fichier)
+#   docker compose up -d --build
+#   ouvrir http://localhost:8081
+#
+# Premier compte administrateur (le lien d'invitation s'affiche) :
+#   docker compose exec erp-api erp-api create-admin --email vous@ciacems.net --name "Votre Nom"
+#
+# Les emails (codes de connexion, invitations) sont écrits dans les journaux de l'API :
+#   docker compose logs -f erp-api
+#
+# Pas de Redis ni de file de tâches : l'API n'en a pas besoin (sessions et limites en base).
+
+name: ciacems-erp
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: erp
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env}
+    # PostgreSQL 18 range ses données dans un sous-dossier versionné de /var/lib/postgresql.
+    volumes:
+      - db-data:/var/lib/postgresql
+    # Port publié seulement sur la machine (pour un client SQL) ; retirer si inutile.
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp -d erp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  erp-api:
+    build: ./erp-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://erp:${POSTGRES_PASSWORD}@db:5432/erp
+      BIND_ADDR: 0.0.0.0:8080
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8081}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Un seul relais devant l'API en local : le Nginx de erp-web.
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      PASSWORD_PEPPER: ${PASSWORD_PEPPER:?à définir dans .env}
+      VAULT_KEY: ${VAULT_KEY:?à définir dans .env}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-log}
+      MAIL_FROM: ${MAIL_FROM:-CIACEMS ERP <erp@ciacems.net>}
+      SMTP_HOST: ${SMTP_HOST:-smtp.hostinger.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_TLS: ${SMTP_TLS:-implicit}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      OFFICE_IPS: ${OFFICE_IPS:-}
+      WORKDAY_START: ${WORKDAY_START:-08:30}
+      DOCUMENT_MAX_MB: ${DOCUMENT_MAX_MB:-25}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - documents:/data/documents
+    # Pas de port publié : l'API n'est joignable que par erp-web (même réseau).
+
+  erp-web:
+    build:
+      context: ./frontend-vue
+      dockerfile: Dockerfile.erp
+    restart: unless-stopped
+    depends_on:
+      - erp-api
+    environment:
+      ERP_API_UPSTREAM: http://erp-api:8080
+    ports:
+      - "${ERP_WEB_PORT:-8081}:80"
+
+volumes:
+  db-data:
+  documents:

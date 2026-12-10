@@ -21,6 +21,21 @@ Tests (créent une base temporaire par test ; l'utilisateur PostgreSQL doit avoi
 DATABASE_URL=postgres://erp:erp_dev@localhost/erp cargo test
 ```
 
+## En local avec Docker Compose
+
+Le fichier `docker-compose.yml` à la racine du dépôt lance PostgreSQL 18, l'API et l'interface. Pas besoin de Rust, de Node
+ni de PostgreSQL sur la machine ; pas de Redis non plus : l'API n'en a pas besoin.
+
+```bash
+cp .env.compose.example .env     # remplir PASSWORD_PEPPER et VAULT_KEY (openssl rand -base64 32)
+docker compose up -d --build
+docker compose exec erp-api erp-api create-admin --email vous@ciacems.net --name "Votre Nom"
+```
+
+Ouvrir http://localhost:8081. Les emails (lien d'invitation, codes de connexion) s'affichent dans
+`docker compose logs -f erp-api`. Les données restent dans les volumes `db-data` et `documents`
+(`docker compose down -v` les efface).
+
 ## Authentification
 
 Pas d'inscription : seul l'administrateur crée les comptes (page « Comptes » ou `create-admin`).
