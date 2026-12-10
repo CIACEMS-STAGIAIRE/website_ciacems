@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, ApiError } from '../../api'
+import { useRouter } from 'vue-router'
+import { api, ApiError, roleLabels } from '../../api'
 import { appHost, appInitials, appTone } from '../../appLook'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import PinPad from '../../components/PinPad.vue'
 import SignDialog from '../../components/SignDialog.vue'
 import { fmtDate } from '../../labels'
-import { currentUser } from '../../session'
+import { currentUser, signOut } from '../../session'
 import type { SignatureRequest } from '../../types'
 import { greeting, today } from './greeting'
 import './workspace.css'
@@ -38,6 +39,20 @@ interface VaultStatus {
   item_count: number
 }
 
+// Page sans menu latéral : le compte (sécurité, déconnexion) est dans le menu de l'avatar.
+const router = useRouter()
+const user = computed(() => currentUser.value!)
+const initials = computed(() => user.value.full_name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join(''))
+const menuOpen = ref(false)
+const menuRef = ref<HTMLElement>()
+function onDoc(e: MouseEvent) {
+  if (menuOpen.value && menuRef.value && !menuRef.value.contains(e.target as Node)) menuOpen.value = false
+}
+async function logout() {
+  await signOut().catch(() => {})
+  await router.replace('/connexion')
+}
+
 const dash = ref<Dashboard | null>(null)
 const shortcuts = ref<Shortcut[]>([])
 const toSign = ref<SignatureRequest[]>([])
@@ -54,6 +69,7 @@ async function loadToSign() {
 
 let poll: number | undefined
 onMounted(async () => {
+  document.addEventListener('click', onDoc)
   const [d, s] = await Promise.all([
     api<Dashboard>('/dashboard').catch(() => null),
     api<{ shortcuts: Shortcut[] }>('/shortcuts').catch(() => ({ shortcuts: [] })),
@@ -68,7 +84,10 @@ onMounted(async () => {
     if (vault.value?.state === 'open') loadVault()
   }, 30_000)
 })
-onBeforeUnmount(() => clearInterval(poll))
+onBeforeUnmount(() => {
+  clearInterval(poll)
+  document.removeEventListener('click', onDoc)
+})
 
 const waiting = computed(() => toSign.value.length)
 const kpis = computed(() => {
@@ -146,9 +165,11 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
 </script>
 
 <template>
+  <div class="page">
   <section class="home">
     <header class="head rise d1">
-      <div>
+      <img src="/logo-mark.png" alt="CIACEMS" class="logo" width="40" height="26" />
+      <div class="hello">
         <h1>{{ greeting(currentUser!.full_name) }}</h1>
         <p>
           {{ today() }}
@@ -156,8 +177,24 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
           <template v-else-if="!loading"> · aucun document n’attend votre signature</template>
         </p>
       </div>
-      <RouterLink to="/tableau-de-bord" class="btn">Tableau de bord de l’entreprise <Icon name="right" :size="18" /></RouterLink>
+      <div class="head-tools">
+        <RouterLink to="/tableau-de-bord" class="btn dash-btn">Tableau de bord de l’entreprise <Icon name="right" :size="18" /></RouterLink>
+        <div ref="menuRef" class="who">
+          <button class="who-btn" type="button" :aria-expanded="menuOpen" aria-haspopup="menu" :aria-label="`Compte de ${user.full_name}`" @click="menuOpen = !menuOpen">
+            <span class="avatar">{{ initials }}</span>
+          </button>
+          <Transition name="pop">
+            <div v-if="menuOpen" class="menu" role="menu">
+              <div class="menu-head"><b>{{ user.full_name }}</b><small>{{ roleLabels[user.role] }} · {{ user.email }}</small></div>
+              <RouterLink to="/tableau-de-bord" role="menuitem"><Icon name="chart" :size="18" /> Tableau de bord de l’entreprise</RouterLink>
+              <RouterLink to="/mon-compte" role="menuitem"><Icon name="lock" :size="18" /> Mot de passe et sécurité</RouterLink>
+              <button type="button" role="menuitem" @click="logout"><Icon name="logout" :size="18" /> Se déconnecter</button>
+            </div>
+          </Transition>
+        </div>
+      </div>
     </header>
+    <RouterLink to="/tableau-de-bord" class="btn mobile-dash">Tableau de bord de l’entreprise <Icon name="right" :size="18" /></RouterLink>
 
     <p v-if="notice" class="notice ok" role="status">{{ notice }}</p>
 
@@ -275,18 +312,45 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
       </form>
     </Modal>
   </section>
+  </div>
 </template>
 
 <style scoped>
-.home { display: grid; gap: 26px; }
-.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+.page { min-height: 100dvh; padding: 20px; background: var(--canvas); }
+.home {
+  max-width: 1600px; margin: 0 auto; min-height: calc(100dvh - 40px); background: var(--frame); border-radius: 32px;
+  padding: 36px 40px 40px; display: grid; gap: 26px; align-content: start;
+}
+.head { display: flex; align-items: flex-start; gap: 18px; position: relative; z-index: 30; }
+.logo { flex: none; width: 52px; height: 52px; object-fit: contain; padding: 12px 8px; border-radius: 16px; background: var(--night); }
+.hello { flex: 1; min-width: 0; }
+.head-tools { display: flex; align-items: center; gap: 14px; flex: none; }
+.mobile-dash { display: none !important; }
+.who { position: relative; }
+.who-btn { background: none; border: 0; padding: 0; cursor: pointer; display: block; border-radius: 50%; }
+.avatar {
+  width: 48px; height: 48px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center;
+  font-weight: 600; font-size: 15px; box-shadow: 0 0 0 2px rgba(237, 168, 3, .9);
+}
+.menu {
+  position: absolute; right: 0; top: calc(100% + 10px); width: 300px; background: #fff; border-radius: 20px; padding: 8px;
+  box-shadow: 0 20px 50px rgba(2, 31, 53, .16); display: grid; z-index: 20;
+}
+.menu-head { padding: 12px 12px 14px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.menu-head b { display: block; font-size: 15px; }
+.menu-head small { color: var(--muted); font-size: 13px; }
+.menu a, .menu button {
+  display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; border: 0; background: none; color: var(--ink);
+  text-decoration: none; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; text-align: left;
+}
+.menu a:hover, .menu button:hover { background: var(--frame); }
+.pop-enter-active, .pop-leave-active { transition: opacity .18s, transform .18s var(--ease); transform-origin: top right; }
+.pop-enter-from, .pop-leave-to { opacity: 0; transform: scale(.96) translateY(-4px); }
 .head h1 { font-size: clamp(28px, 3vw, 40px); font-weight: 700; letter-spacing: -.04em; line-height: 1.05; }
 .head p { color: var(--muted); font-size: 15px; margin-top: 8px; }
 .head p::first-letter { text-transform: uppercase; }
 .head p strong { color: var(--ink); font-weight: 650; }
-.head .btn { display: inline-flex; align-items: center; gap: 10px; flex: none; text-decoration: none; }
-/* La barre du haut (date, notifications, avatar) occupe le coin : le bouton passe dessous. */
-@media (min-width: 961px) { .head { align-items: flex-end; } .head .btn { margin-top: 72px; } }
+.btn.dash-btn, .btn.mobile-dash { display: inline-flex; align-items: center; gap: 10px; flex: none; text-decoration: none; }
 
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .stat {
@@ -362,8 +426,14 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
   .vault { position: static; max-width: 520px; }
 }
 @media (max-width: 860px) {
+  .page { padding: 0; }
+  .home { border-radius: 0; padding: 20px 16px 28px; min-height: 100dvh; gap: 20px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .head { flex-direction: column; }
+  .head { flex-wrap: wrap; }
+  .head-tools { margin-left: auto; }
+  .hello { order: 3; flex-basis: 100%; }
+  .dash-btn { display: none !important; }
+  .mobile-dash { display: inline-flex !important; justify-self: start; }
 }
 @media (max-width: 520px) {
   .stat strong { font-size: 26px; }

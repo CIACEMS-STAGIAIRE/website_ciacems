@@ -22,12 +22,13 @@ const routes: RouteRecordRaw[] = [
       { path: 'reinitialiser', component: () => import('./views/auth/SetPassword.vue'), props: { mode: 'reset' }, meta: { public: true, title: 'Nouveau mot de passe' } },
     ],
   },
+  // Accueil de la direction : page pleine, sans menu latéral (le tableau de bord, lui, est dans l'espace avec menu).
+  { path: '/direction', component: () => import('./views/app/HomeDG.vue'), meta: { roles: ['admin', 'direction'], title: 'Accueil' } },
   {
     path: '/',
     component: () => import('./views/app/AppShell.vue'),
     children: [
       { path: '', redirect: () => (currentUser.value ? homeFor(currentUser.value.role) : '/connexion') },
-      { path: 'direction', component: () => import('./views/app/HomeDG.vue'), meta: { roles: ['admin', 'direction'], title: 'Accueil' } },
       { path: 'tableau-de-bord', component: () => import('./views/app/DirectionHome.vue'), meta: { roles: ['admin', 'direction'], title: 'Tableau de bord' } },
       { path: 'bureau', component: () => import('./views/app/AssistantDesk.vue'), meta: { roles: ['assistante'], title: 'Mon bureau' } },
       { path: 'mon-espace', component: () => import('./views/app/StaffHome.vue'), meta: { roles: ['employe', 'stagiaire'], title: 'Mon espace' } },
