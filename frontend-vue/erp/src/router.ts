@@ -1,0 +1,56 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import type { Role } from './api'
+import { currentUser, homeFor, loadUser } from './session'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    public?: boolean
+    roles?: Role[]
+    title?: string
+  }
+}
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    component: () => import('./views/auth/AuthLayout.vue'),
+    meta: { public: true },
+    children: [
+      { path: 'connexion', component: () => import('./views/auth/SignIn.vue'), meta: { public: true, title: 'Connexion' } },
+      { path: 'mot-de-passe-oublie', component: () => import('./views/auth/ForgotPassword.vue'), meta: { public: true, title: 'Mot de passe oublié' } },
+      { path: 'bienvenue', component: () => import('./views/auth/SetPassword.vue'), props: { mode: 'invite' }, meta: { public: true, title: 'Bienvenue' } },
+      { path: 'reinitialiser', component: () => import('./views/auth/SetPassword.vue'), props: { mode: 'reset' }, meta: { public: true, title: 'Nouveau mot de passe' } },
+    ],
+  },
+  {
+    path: '/',
+    component: () => import('./views/app/AppShell.vue'),
+    children: [
+      { path: '', redirect: () => (currentUser.value ? homeFor(currentUser.value.role) : '/connexion') },
+      { path: 'direction', component: () => import('./views/app/DirectionHome.vue'), meta: { roles: ['admin', 'direction'], title: 'Tableau de bord' } },
+      { path: 'bureau', component: () => import('./views/app/AssistantDesk.vue'), meta: { roles: ['assistante'], title: 'Mon bureau' } },
+      { path: 'mon-espace', component: () => import('./views/app/StaffHome.vue'), meta: { roles: ['employe', 'stagiaire'], title: 'Mon espace' } },
+      { path: 'comptes', component: () => import('./views/app/AdminUsers.vue'), meta: { roles: ['admin'], title: 'Comptes' } },
+      { path: 'mon-compte', component: () => import('./views/app/MyAccount.vue'), meta: { title: 'Mon compte' } },
+    ],
+  },
+  { path: '/:rest(.*)*', redirect: '/' },
+]
+
+export const router = createRouter({ history: createWebHistory(), routes })
+
+router.beforeEach(async (to) => {
+  const user = await loadUser().catch(() => null)
+  if (to.meta.public) {
+    // Already signed in: the sign-in page is skipped (links in emails still open).
+    if (user && to.path === '/connexion') return homeFor(user.role)
+    return true
+  }
+  if (!user) return { path: '/connexion', query: to.fullPath !== '/' ? { suite: to.fullPath } : {} }
+  if (to.meta.roles && !to.meta.roles.includes(user.role)) return homeFor(user.role)
+  return true
+})
+
+router.afterEach((to) => {
+  document.title = to.meta.title ? `${to.meta.title} · CIACEMS ERP` : 'CIACEMS ERP'
+})

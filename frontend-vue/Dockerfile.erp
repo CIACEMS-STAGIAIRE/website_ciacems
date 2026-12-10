@@ -1,0 +1,13 @@
+# ERP interne (erp.ciacems.net). Le site public garde son propre Dockerfile.
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+RUN npm run build:erp
+
+FROM nginx:1.31.9-alpine
+ENV ERP_API_UPSTREAM=http://erp-api:8080
+COPY deploy/erp/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist-erp /usr/share/nginx/html
+EXPOSE 80

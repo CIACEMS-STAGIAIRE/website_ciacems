@@ -4,3 +4,4 @@ dist
 assets/realisations
 .env
 .env.local
+dist-erp

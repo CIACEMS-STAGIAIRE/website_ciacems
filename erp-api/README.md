@@ -1,0 +1,59 @@
+# erp-api — API de l'ERP interne CIACEMS
+
+Backend Rust (Axum + PostgreSQL) de `erp.ciacems.net`. Le frontend est dans
+`../frontend-vue/erp` (application Vue séparée du site public, même dépôt).
+
+## Développement
+
+```bash
+cp .env.example .env            # puis compléter
+set -a && . ./.env && set +a
+cargo run -- create-admin --email vous@ciacems.net --name "Votre Nom"   # affiche le lien d'invitation
+cargo run                        # API sur 127.0.0.1:8080, migrations appliquées au démarrage
+cd ../frontend-vue && npm run dev:erp   # ERP sur http://localhost:5174, /api relayé vers l'API
+```
+
+Avec `MAIL_TRANSPORT=log`, les emails (codes de connexion, liens) s'affichent dans les logs de l'API.
+
+Tests (créent une base temporaire par test ; l'utilisateur PostgreSQL doit avoir CREATEDB) :
+
+```bash
+DATABASE_URL=postgres://erp:erp_dev@localhost/erp cargo test
+```
+
+## Authentification
+
+Pas d'inscription : seul l'administrateur crée les comptes (page « Comptes » ou `create-admin`).
+La personne reçoit un lien d'invitation (72 h, usage unique) pour choisir son mot de passe.
+
+Connexion en deux étapes : email + mot de passe, puis code à 6 chiffres envoyé par email
+(10 min, 5 essais, 3 renvois espacés de 60 s).
+
+| Protection | Règle |
+| --- | --- |
+| Par compte | 3 tentatives par minute, quelle que soit l'IP |
+| Par IP | 3 échecs par minute, 30 par heure (les connexions réussies ne comptent pas : le bureau partage une IP publique) |
+| Verrouillage | après 5 échecs : 15 min, puis 30 min, 1 h… jusqu'à 24 h ; email d'alerte à la personne |
+| Code email | 10 vérifications par minute et par IP |
+| Mot de passe oublié | 5 / 15 min par IP, 3 / heure par compte, réponse identique que le compte existe ou non |
+| Lien de réinitialisation | 30 min, usage unique, ferme toutes les sessions |
+| Toute l'API | 300 requêtes par minute et par IP |
+
+Mots de passe : Argon2id (+ poivre `PASSWORD_PEPPER`), 12 caractères minimum, liste de mots de passe courants refusée.
+Sessions : cookie `__Host-` HttpOnly, Secure, SameSite=Strict ; seul le hash du jeton est stocké ;
+expiration après 2 h d'inactivité et 12 h au maximum. Toute écriture doit venir de `APP_ORIGIN`.
+Chaque événement de sécurité est journalisé dans la table `auth_events`.
+
+## Déploiement (Dokploy)
+
+1. Base PostgreSQL dédiée (service Dokploy) → `DATABASE_URL`.
+2. Application `erp-api` : `erp-api/Dockerfile`, nom de service réseau `erp-api`, port 8080, **non exposée publiquement**.
+   Variables : voir `.env.example`, avec `COOKIE_SECURE=true`, `APP_ORIGIN=https://erp.ciacems.net`,
+   `MAIL_TRANSPORT=smtp`, SMTP Hostinger (`smtp.hostinger.com`, 465, `SMTP_TLS=implicit`),
+   `PASSWORD_PEPPER` long et aléatoire (à ne jamais changer), `TRUSTED_PROXY_HOPS=2` (Traefik puis Nginx).
+3. Application `erp-web` : `frontend-vue/Dockerfile.erp`, domaine `erp.ciacems.net` (HTTPS Traefik).
+   `ERP_API_UPSTREAM` vaut `http://erp-api:8080` par défaut.
+4. Premier compte : `docker exec -it <conteneur erp-api> erp-api create-admin --email … --name "…"`.
+
+`MAIL_FROM` doit être une adresse de la boîte Hostinger utilisée (sinon l'envoi est refusé).
+Vérifiez SPF, DKIM et DMARC du domaine pour que les codes n'arrivent pas en indésirables.

@@ -1,0 +1,57 @@
+//! API of the CIACEMS internal ERP (erp.ciacems.net).
+
+pub mod admin;
+pub mod auth;
+pub mod config;
+pub mod error;
+pub mod mail;
+pub mod security;
+pub mod state;
+pub mod users;
+
+use axum::{
+    Json, Router,
+    extract::DefaultBodyLimit,
+    middleware,
+    routing::{get, post},
+};
+use serde_json::json;
+use tower_http::trace::TraceLayer;
+
+use crate::{auth::handlers as h, state::AppState};
+
+pub fn build_router(state: AppState) -> Router {
+    let api = Router::new()
+        .route("/health", get(|| async { Json(json!({ "status": "ok" })) }))
+        .route("/auth/login", post(h::login))
+        .route("/auth/code", post(h::verify_code))
+        .route("/auth/code/resend", post(h::resend_code))
+        .route("/auth/logout", post(h::logout))
+        .route("/auth/me", get(h::me))
+        .route("/auth/password/forgot", post(h::forgot_password))
+        .route("/auth/password/set", post(h::set_password))
+        .route("/auth/password/change", post(h::change_password))
+        .route("/admin/users", get(admin::list_users).post(admin::create_user))
+        .route("/admin/users/{id}/invite", post(admin::resend_invite))
+        .route("/admin/users/{id}/disable", post(admin::disable_user))
+        .route("/admin/users/{id}/enable", post(admin::enable_user))
+        .route("/admin/users/{id}/unlock", post(admin::unlock_user));
+
+    Router::new()
+        .nest("/api", api)
+        .layer(middleware::from_fn_with_state(state.clone(), security::origin_guard))
+        .layer(middleware::from_fn_with_state(state.clone(), security::rate_limit::ip_limit_middleware))
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+/// Removes expired rows. Run periodically by the server.
+pub async fn cleanup(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM rate_events WHERE created_at < now() - interval '2 days'").execute(pool).await?;
+    sqlx::query("DELETE FROM login_challenges WHERE expires_at < now() - interval '1 day'").execute(pool).await?;
+    sqlx::query("DELETE FROM password_tokens WHERE expires_at < now() - interval '7 days'").execute(pool).await?;
+    sqlx::query("DELETE FROM sessions WHERE expires_at < now() - interval '7 days'").execute(pool).await?;
+    sqlx::query("DELETE FROM auth_events WHERE created_at < now() - interval '400 days'").execute(pool).await?;
+    Ok(())
+}

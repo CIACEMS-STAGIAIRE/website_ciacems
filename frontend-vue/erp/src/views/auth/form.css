@@ -1,0 +1,5 @@
+.auth-form { display: grid; gap: 20px; }
+.auth-form h1 { font-size: 30px; font-weight: 650; letter-spacing: -.02em; }
+.auth-form .lead { color: var(--muted); line-height: 1.6; margin-top: -8px; }
+.auth-form .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; }
+.auth-form .btn { width: 100%; }

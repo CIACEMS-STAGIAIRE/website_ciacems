@@ -10,7 +10,10 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vue-tsc --noEmit && vite build && node scripts/static-routes.mjs",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "dev:erp": "vite --config vite.config.erp.ts",
+    "build:erp": "vue-tsc --noEmit && vite build --config vite.config.erp.ts",
+    "preview:erp": "vite preview --config vite.config.erp.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
