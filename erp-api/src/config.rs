@@ -103,6 +103,10 @@ pub struct Config {
     pub invite_ttl: Duration,
     pub reset_ttl: Duration,
     pub limits: AuthLimits,
+    /// Public IPs of the office. When set, attendance can only be recorded from them.
+    pub office_ips: Vec<std::net::IpAddr>,
+    /// Start of the working day (Abidjan time, HH:MM). Later arrivals count as late.
+    pub workday_start: String,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -161,6 +165,21 @@ impl Config {
             invite_ttl: Duration::from_secs(3600 * parse_or::<u64>("INVITE_TTL_HOURS", 72)?),
             reset_ttl: Duration::from_secs(60 * parse_or::<u64>("RESET_TTL_MINUTES", 30)?),
             limits: AuthLimits::default(),
+            office_ips: match var("OFFICE_IPS") {
+                Some(v) => v
+                    .split(',')
+                    .map(|s| s.trim().parse().map_err(|_| anyhow::anyhow!("OFFICE_IPS: {s} is not an IP address")))
+                    .collect::<Result<_>>()?,
+                None => Vec::new(),
+            },
+            workday_start: {
+                let v = var("WORKDAY_START").unwrap_or_else(|| "08:30".into());
+                let ok = v.len() == 5 && v.as_bytes()[2] == b':' && v[..2].parse::<u8>().is_ok_and(|h| h < 24) && v[3..].parse::<u8>().is_ok_and(|m| m < 60);
+                if !ok {
+                    bail!("WORKDAY_START must look like 08:30");
+                }
+                v
+            },
         })
     }
 
@@ -181,6 +200,8 @@ impl Config {
             invite_ttl: Duration::from_secs(72 * 3600),
             reset_ttl: Duration::from_secs(30 * 60),
             limits: AuthLimits::default(),
+            office_ips: Vec::new(),
+            workday_start: "08:30".into(),
         }
     }
 

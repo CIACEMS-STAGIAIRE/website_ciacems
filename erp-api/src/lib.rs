@@ -5,6 +5,7 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod mail;
+pub mod modules;
 pub mod security;
 pub mod state;
 pub mod users;
@@ -13,12 +14,16 @@ use axum::{
     Json, Router,
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use serde_json::json;
 use tower_http::trace::TraceLayer;
 
-use crate::{auth::handlers as h, state::AppState};
+use crate::{
+    auth::handlers as h,
+    modules::{attendance, clients, dashboard, projects, staff},
+    state::AppState,
+};
 
 pub fn build_router(state: AppState) -> Router {
     let api = Router::new()
@@ -35,7 +40,23 @@ pub fn build_router(state: AppState) -> Router {
         .route("/admin/users/{id}/invite", post(admin::resend_invite))
         .route("/admin/users/{id}/disable", post(admin::disable_user))
         .route("/admin/users/{id}/enable", post(admin::enable_user))
-        .route("/admin/users/{id}/unlock", post(admin::unlock_user));
+        .route("/admin/users/{id}/unlock", post(admin::unlock_user))
+        .route("/dashboard", get(dashboard::direction))
+        .route("/clients", get(clients::list).post(clients::create))
+        .route("/clients/{id}", get(clients::get).put(clients::update))
+        .route("/projects", get(projects::list).post(projects::create))
+        .route("/projects/{id}", get(projects::get).put(projects::update).delete(projects::delete))
+        .route("/projects/{id}/tasks", post(projects::create_task))
+        .route("/tasks/mine", get(projects::my_tasks))
+        .route("/tasks/{id}", put(projects::update_task).delete(projects::delete_task))
+        .route("/tasks/{id}/status", post(projects::set_task_status))
+        .route("/staff", get(staff::list))
+        .route("/staff/{id}", put(staff::update))
+        .route("/people", get(staff::people))
+        .route("/attendance", get(attendance::day))
+        .route("/attendance/me", get(attendance::mine))
+        .route("/attendance/check-in", post(attendance::check_in))
+        .route("/attendance/check-out", post(attendance::check_out));
 
     Router::new()
         .nest("/api", api)

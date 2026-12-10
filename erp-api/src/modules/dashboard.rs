@@ -1,0 +1,69 @@
+//! Figures of the direction's dashboard, all computed from real data.
+
+use axum::{Json, extract::State};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sqlx::FromRow;
+use time::Date;
+
+use super::{projects::my_tasks_rows, require_manager};
+use crate::{auth::CurrentUser, error::AppResult, state::AppState};
+
+#[derive(FromRow)]
+struct Counts {
+    staff_total: i64,
+    present_today: i64,
+    late_today: i64,
+    projects_active: i64,
+    tasks_open: i64,
+    tasks_overdue: i64,
+    clients_active: i64,
+}
+
+#[derive(Serialize, FromRow)]
+struct DayHours {
+    day: Date,
+    hours: f64,
+    people: i64,
+}
+
+pub async fn direction(State(state): State<AppState>, me: CurrentUser) -> AppResult<Json<Value>> {
+    require_manager(&me)?;
+    let c: Counts = sqlx::query_as(
+        "WITH today AS (SELECT (now() AT TIME ZONE 'Africa/Abidjan')::date AS d)
+         SELECT
+           (SELECT count(*) FROM users WHERE is_active) AS staff_total,
+           (SELECT count(*) FROM attendance, today WHERE day = today.d) AS present_today,
+           (SELECT count(*) FROM attendance, today WHERE day = today.d
+               AND (check_in AT TIME ZONE 'Africa/Abidjan')::time > $1::time) AS late_today,
+           (SELECT count(*) FROM projects WHERE status = 'en_cours') AS projects_active,
+           (SELECT count(*) FROM tasks WHERE status <> 'termine') AS tasks_open,
+           (SELECT count(*) FROM tasks, today WHERE status <> 'termine' AND due_date < today.d) AS tasks_overdue,
+           (SELECT count(*) FROM clients WHERE NOT is_archived) AS clients_active",
+    )
+    .bind(&state.config.workday_start)
+    .fetch_one(&state.pool)
+    .await?;
+    // Hours recorded per day over the last 14 days (completed days only).
+    let hours: Vec<DayHours> = sqlx::query_as(
+        "SELECT g.day::date AS day,
+                coalesce(sum(extract(epoch FROM a.check_out - a.check_in)) / 3600.0, 0)::float8 AS hours,
+                count(a.id) AS people
+         FROM generate_series((now() AT TIME ZONE 'Africa/Abidjan')::date - 13, (now() AT TIME ZONE 'Africa/Abidjan')::date, interval '1 day') AS g(day)
+         LEFT JOIN attendance a ON a.day = g.day::date
+         GROUP BY g.day ORDER BY g.day",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(json!({
+        "staff_total": c.staff_total,
+        "present_today": c.present_today,
+        "late_today": c.late_today,
+        "projects_active": c.projects_active,
+        "tasks_open": c.tasks_open,
+        "tasks_overdue": c.tasks_overdue,
+        "clients_active": c.clients_active,
+        "hours": hours,
+        "my_tasks": my_tasks_rows(&state, me.id, 5).await?,
+    })))
+}

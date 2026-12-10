@@ -1,115 +1,20 @@
 //! End-to-end tests of authentication against a real PostgreSQL database.
 //! `#[sqlx::test]` creates a fresh database per test from DATABASE_URL.
 
-use std::{
-    net::SocketAddr,
-    sync::{Arc, Mutex},
-};
+mod common;
+
+use std::net::SocketAddr;
 
 use axum::{
-    Router,
     body::Body,
     extract::ConnectInfo,
     http::{Request, StatusCode, header},
 };
-use erp_api::{
-    admin, auth::handlers::issue_password_token, build_router, config::Config, mail::{Email, Mailer}, state::AppState,
-    users::Role,
-};
-use http_body_util::BodyExt;
-use serde_json::{Value, json};
+use common::*;
+use erp_api::users::Role;
+use serde_json::json;
 use sqlx::PgPool;
 use tower::ServiceExt;
-
-const ORIGIN: &str = "http://localhost:5174";
-const GOOD: &str = "Baobab-Lagune-2026";
-
-struct App {
-    router: Router,
-    state: AppState,
-    outbox: Arc<Mutex<Vec<Email>>>,
-}
-
-struct Res {
-    status: StatusCode,
-    body: Value,
-    cookies: Vec<(String, String)>,
-}
-
-impl App {
-    fn new(pool: PgPool, tweak: impl FnOnce(&mut Config)) -> Self {
-        let mut config = Config::for_tests(String::new());
-        tweak(&mut config);
-        let (mailer, outbox) = Mailer::memory();
-        let state = AppState::new(pool, config, mailer).unwrap();
-        Self { router: build_router(state.clone()), state, outbox }
-    }
-
-    async fn call(&self, method: &str, path: &str, body: Option<Value>, cookies: &str, ip: &str) -> Res {
-        let mut req = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(header::ORIGIN, ORIGIN)
-            .header(header::COOKIE, cookies);
-        if body.is_some() {
-            req = req.header(header::CONTENT_TYPE, "application/json");
-        }
-        let mut req = req.body(Body::from(body.map(|b| b.to_string()).unwrap_or_default())).unwrap();
-        let addr: SocketAddr = format!("{ip}:40000").parse().unwrap();
-        req.extensions_mut().insert(ConnectInfo(addr));
-        let res = self.router.clone().oneshot(req).await.unwrap();
-        let status = res.status();
-        let cookies = res
-            .headers()
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .filter_map(|v| v.split(';').next())
-            .filter_map(|kv| kv.split_once('='))
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
-            .collect();
-        let bytes = res.into_body().collect().await.unwrap().to_bytes();
-        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        Res { status, body, cookies }
-    }
-
-    fn last_email_to(&self, to: &str) -> Email {
-        self.outbox.lock().unwrap().iter().rev().find(|e| e.to == to).cloned().expect("an email")
-    }
-
-    fn emails_to(&self, to: &str) -> usize {
-        self.outbox.lock().unwrap().iter().filter(|e| e.to == to).count()
-    }
-
-    /// Creates an account with a chosen password through the invitation link.
-    async fn user(&self, email: &str, role: Role) {
-        let id = admin::create_account(&self.state, email, "Test Personne", role, None).await.unwrap();
-        let link = issue_password_token(&self.state, id, "invite").await.unwrap();
-        let token = link.split("#token=").nth(1).unwrap();
-        let r = self.call("POST", "/api/auth/password/set", Some(json!({"token": token, "password": GOOD})), "", "10.0.0.9").await;
-        assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    }
-
-    /// Full sign-in, returns the session cookie header.
-    async fn sign_in(&self, email: &str, password: &str, ip: &str) -> String {
-        let r = self.call("POST", "/api/auth/login", Some(json!({"email": email, "password": password})), "", ip).await;
-        assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-        let challenge = cookie_header(&r.cookies);
-        let code = code_in(&self.last_email_to(&email.to_lowercase()));
-        let r = self.call("POST", "/api/auth/code", Some(json!({"code": code})), &challenge, ip).await;
-        assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-        let session: Vec<_> = r.cookies.into_iter().filter(|(k, v)| k == "erp_session" && !v.is_empty()).collect();
-        cookie_header(&session)
-    }
-}
-
-fn cookie_header(cookies: &[(String, String)]) -> String {
-    cookies.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
-}
-
-fn code_in(email: &Email) -> String {
-    email.subject.split_whitespace().next().unwrap().to_owned()
-}
 
 #[sqlx::test]
 async fn full_sign_in_with_email_code(pool: PgPool) {
