@@ -17,19 +17,21 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
       {
         title: 'Pilotage',
         items: [
-          { label: 'Tableau de bord', icon: 'home', to: '/direction' },
+          { label: 'Accueil', icon: 'home', to: '/direction' },
+          { label: 'Tableau de bord', icon: 'chart', to: '/tableau-de-bord' },
           { label: 'Projets', icon: 'folder', to: '/projets' },
           { label: 'Mes tâches', icon: 'check', to: '/mes-taches' },
           { label: 'Clients', icon: 'briefcase', to: '/clients' },
           { label: 'Personnel', icon: 'users', to: '/personnel' },
           { label: 'Pointages', icon: 'clock', to: '/pointages' },
-          { label: 'Rapports', icon: 'chart', to: '/rapports' },
+          { label: 'Rapports', icon: 'note', to: '/rapports' },
           { label: 'Documents', icon: 'file', to: '/documents' },
         ],
       },
       {
         title: 'Mon espace',
         items: [
+          { label: 'Parapheur', icon: 'pen', to: '/parapheur' },
           { label: 'Mes applications', icon: 'grid', to: '/espace' },
           { label: 'Coffre-fort', icon: 'lock', to: '/coffre' },
         ],
@@ -47,6 +49,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Personnel', icon: 'users', to: '/personnel' },
           { label: 'Pointages', icon: 'clock', to: '/pointages' },
           { label: 'Mes tâches', icon: 'check', to: '/mes-taches' },
+          { label: 'Parapheur', icon: 'pen', to: '/parapheur' },
           { label: 'Documents', icon: 'file', to: '/documents' },
           { label: 'Courrier', icon: 'mail', to: '/documents?vue=courrier' },
           { label: 'Archives', icon: 'archive', to: '/documents?vue=archives' },

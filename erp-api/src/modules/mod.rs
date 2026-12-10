@@ -8,6 +8,7 @@ pub mod documents;
 pub mod projects;
 pub mod reports;
 pub mod shortcuts;
+pub mod signatures;
 pub mod staff;
 pub mod vault;
 

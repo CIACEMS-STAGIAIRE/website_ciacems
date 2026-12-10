@@ -4,6 +4,8 @@ import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import PinPad from '../../components/PinPad.vue'
+import { fmtSize } from '../../labels'
+import { uploadForm } from '../../upload'
 import '../app/workspace.css'
 import './modules.css'
 
@@ -24,6 +26,14 @@ interface Item {
   notes: string | null
   has_password: boolean
   updated_at: string
+  files: VaultFile[]
+}
+interface VaultFile {
+  id: string
+  name: string
+  mime: string
+  size: number
+  created_at: string
 }
 interface VaultEvent {
   kind: string
@@ -302,7 +312,7 @@ async function saveItem() {
   try {
     if (edited.value) {
       const it = await vcall<Item>(`/vault/items/${edited.value.id}`, { method: 'PUT', body })
-      items.value = items.value.map((x) => (x.id === it.id ? it : x))
+      items.value = items.value.map((x) => (x.id === it.id ? { ...it, files: x.files } : x))
       delete revealed.value[it.id]
     } else {
       items.value = [...items.value, await vcall<Item>('/vault/items', { body })].sort((a, b) => a.title.localeCompare(b.title, 'fr'))
@@ -315,6 +325,65 @@ async function saveItem() {
     busy.value = false
   }
 }
+// ----- Fichiers joints (chiffrés sur le serveur avec la clé du coffre).
+const uploading = ref<Record<string, number>>({})
+async function attach(i: Item, input: HTMLInputElement) {
+  const f = input.files?.[0]
+  input.value = ''
+  if (!f) return
+  error.value = ''
+  const data = new FormData()
+  data.append('file', f)
+  uploading.value[i.id] = 0
+  try {
+    const file = await uploadForm<VaultFile>(`/vault/items/${i.id}/files`, data, (p) => (uploading.value[i.id] = p))
+    touch()
+    i.files = [...i.files, file]
+    notice.value = `« ${file.name} » est chiffré et rangé avec « ${i.title} ».`
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 423) {
+      items.value = []
+      await loadStatus()
+    }
+    error.value = message(e, 'Envoi impossible.')
+  } finally {
+    delete uploading.value[i.id]
+  }
+}
+async function download(f: VaultFile) {
+  error.value = ''
+  try {
+    const res = await fetch(`/api/vault/files/${f.id}`, { credentials: 'same-origin' })
+    if (res.status === 423) {
+      items.value = []
+      await loadStatus()
+      throw new ApiError(423, 'Le coffre s’est verrouillé. Rouvrez-le avec votre code PIN.')
+    }
+    if (!res.ok) throw new ApiError(res.status, 'Téléchargement impossible.')
+    const blob = await res.blob()
+    touch()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = f.name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  } catch (e) {
+    error.value = message(e, 'Téléchargement impossible.')
+  }
+}
+async function removeFile(i: Item, f: VaultFile) {
+  if (!confirm(`Supprimer définitivement le fichier « ${f.name} » ?`)) return
+  try {
+    await vcall(`/vault/files/${f.id}`, { method: 'DELETE' })
+    i.files = i.files.filter((x) => x.id !== f.id)
+  } catch (e) {
+    error.value = message(e, 'Suppression impossible.')
+  }
+}
+
 async function removeItem(i: Item) {
   if (!confirm(`Supprimer définitivement « ${i.title} » du coffre-fort ?`)) return
   try {
@@ -579,6 +648,19 @@ async function erase() {
                   </div>
                 </dl>
                 <p v-if="i.notes" class="notes">{{ i.notes }}</p>
+                <ul v-if="i.files?.length" class="files">
+                  <li v-for="f in i.files" :key="f.id">
+                    <Icon name="clip" :size="15" />
+                    <button type="button" class="fname" :title="`Télécharger ${f.name}`" @click="download(f)">{{ f.name }}</button>
+                    <small>{{ fmtSize(f.size) }}</small>
+                    <button type="button" class="icon-btn danger" :aria-label="`Supprimer ${f.name}`" @click="removeFile(i, f)"><Icon name="close" :size="14" /></button>
+                  </li>
+                </ul>
+                <div v-if="uploading[i.id] !== undefined" class="up"><div class="progress"><i :style="{ width: `${uploading[i.id]}%` }" /></div><small>Chiffrement et envoi… {{ uploading[i.id] }} %</small></div>
+                <label v-else class="attach">
+                  <input type="file" class="sr" @change="attach(i, $event.target as HTMLInputElement)" />
+                  <Icon name="clip" :size="15" /> Joindre un fichier
+                </label>
               </div>
               <div class="item-tools">
                 <button type="button" class="icon-btn" aria-label="Modifier" @click="openEdit(i)"><Icon name="pen" :size="17" /></button>
@@ -733,6 +815,17 @@ async function erase() {
 .item dd .icon-btn { width: 34px; height: 34px; flex: none; }
 .notes { margin-top: 12px; font-size: 14px; color: var(--ink); white-space: pre-wrap; line-height: 1.5; background: var(--frame); border-radius: 12px; padding: 10px 12px; overflow-wrap: anywhere; }
 .item-tools { display: grid; gap: 4px; }
+.files { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 4px; }
+.files li { display: flex; align-items: center; gap: 8px; min-width: 0; background: var(--frame); border-radius: 12px; padding: 4px 4px 4px 12px; color: var(--muted); }
+.fname { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; }
+.fname:hover { text-decoration: underline; }
+.files small { font-size: 12px; flex: none; }
+.files .icon-btn { width: 30px; height: 30px; flex: none; }
+.attach { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13.5px; color: var(--muted); cursor: pointer; border-radius: 10px; padding: 6px 10px 6px 8px; margin-left: -8px; }
+.attach:hover { color: var(--ink); background: var(--frame); }
+.attach:focus-within { outline: 3px solid rgba(44, 133, 198, .35); }
+.up { display: grid; gap: 6px; margin-top: 12px; }
+.up small { color: var(--muted); font-size: 12.5px; }
 
 .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
 .journal, .danger-zone { grid-column: 1 / -1; }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, ApiError } from '../../api'
+import { appHost as host, appInitials as initials, appTone } from '../../appLook'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import { currentUser } from '../../session'
@@ -51,24 +52,6 @@ onMounted(async () => {
   dash.value = d
   loading.value = false
 })
-
-function host(url: string) {
-  try {
-    return new URL(url).host.replace(/^www\./, '')
-  } catch {
-    return url
-  }
-}
-const tones = ['night', 'blue', 'gold', 'teal', 'sky']
-function tone(label: string) {
-  let h = 0
-  for (const c of label) h = (h * 31 + c.charCodeAt(0)) >>> 0
-  return tones[h % tones.length]
-}
-function initials(label: string) {
-  const words = label.replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean)
-  return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? words[0]?.[1] ?? '')).toUpperCase()
-}
 
 // Ajout et modification.
 const modal = ref(false)
@@ -171,7 +154,7 @@ const vaultLine = computed(() => {
           <div v-else class="apps" :class="{ editing }">
             <template v-for="(s, i) in shortcuts" :key="s.id">
               <div v-if="editing" class="app">
-                <span class="mark" :class="tone(s.label)">{{ initials(s.label) }}</span>
+                <span class="mark" :style="appTone(s.label)">{{ initials(s.label) }}</span>
                 <b>{{ s.label }}</b>
                 <small>{{ host(s.url) }}</small>
                 <div class="app-tools">
@@ -182,7 +165,7 @@ const vaultLine = computed(() => {
                 </div>
               </div>
               <a v-else class="app" :href="s.url" target="_blank" rel="noopener noreferrer">
-                <span class="mark" :class="tone(s.label)">{{ initials(s.label) }}</span>
+                <span class="mark" :style="appTone(s.label)">{{ initials(s.label) }}</span>
                 <b>{{ s.label }}</b>
                 <small>{{ host(s.url) }} <Icon name="external" :size="12" /></small>
               </a>
@@ -213,7 +196,7 @@ const vaultLine = computed(() => {
 
         <div class="aside-title rise d3"><h2>Raccourcis ERP</h2></div>
         <div class="todos rise d3">
-          <RouterLink to="/direction" class="todo">
+          <RouterLink to="/tableau-de-bord" class="todo">
             <span class="sq"><Icon name="home" /></span>
             <div><b>Tableau de bord</b><small>La journée de l’entreprise</small></div>
           </RouterLink>
@@ -261,11 +244,6 @@ a.app:hover, .app.add:hover { transform: translateY(-3px); box-shadow: 0 16px 34
 .app b { font-size: 15px; font-weight: 600; margin-top: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app small { color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .mark { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; font-weight: 700; font-size: 16px; letter-spacing: .02em; color: #fff; }
-.mark.night { background: var(--night); }
-.mark.blue { background: var(--blue); }
-.mark.gold { background: var(--gold); color: var(--night); }
-.mark.teal { background: #0f766e; }
-.mark.sky { background: #d7e8f5; color: var(--night); }
 .mark.plus { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--tile-2); }
 .app.add { background: transparent; outline: 1.5px dashed var(--tile-2); outline-offset: -1.5px; }
 .editing .app { cursor: default; }

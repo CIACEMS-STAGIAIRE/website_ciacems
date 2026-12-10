@@ -18,6 +18,8 @@ struct Counts {
     tasks_open: i64,
     tasks_overdue: i64,
     clients_active: i64,
+    projects_at_risk: i64,
+    clients_with_projects: i64,
 }
 
 #[derive(Serialize, FromRow)]
@@ -39,7 +41,10 @@ pub async fn direction(State(state): State<AppState>, me: CurrentUser) -> AppRes
            (SELECT count(*) FROM projects WHERE status = 'en_cours') AS projects_active,
            (SELECT count(*) FROM tasks WHERE status <> 'termine') AS tasks_open,
            (SELECT count(*) FROM tasks, today WHERE status <> 'termine' AND due_date < today.d) AS tasks_overdue,
-           (SELECT count(*) FROM clients WHERE NOT is_archived) AS clients_active",
+           (SELECT count(*) FROM clients WHERE NOT is_archived) AS clients_active,
+           (SELECT count(*) FROM projects p, today WHERE p.status = 'en_cours' AND (p.due_date < today.d OR EXISTS (
+               SELECT 1 FROM tasks t WHERE t.project_id = p.id AND t.status <> 'termine' AND t.due_date < today.d))) AS projects_at_risk,
+           (SELECT count(DISTINCT client_id) FROM projects WHERE status = 'en_cours' AND client_id IS NOT NULL) AS clients_with_projects",
     )
     .bind(&state.config.workday_start)
     .fetch_one(&state.pool)
@@ -63,6 +68,9 @@ pub async fn direction(State(state): State<AppState>, me: CurrentUser) -> AppRes
         "tasks_open": c.tasks_open,
         "tasks_overdue": c.tasks_overdue,
         "clients_active": c.clients_active,
+        "projects_at_risk": c.projects_at_risk,
+        "clients_with_projects": c.clients_with_projects,
+        "to_sign": super::signatures::waiting_for(&state, me.id).await?,
         "hours": hours,
         "my_tasks": my_tasks_rows(&state, me.id, 5).await?,
         "reports_pending": super::reports::pending_count(&state).await?,

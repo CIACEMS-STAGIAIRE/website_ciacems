@@ -44,7 +44,7 @@ Sessions : cookie `__Host-` HttpOnly, Secure, SameSite=Strict ; seul le hash du 
 expiration après 2 h d'inactivité et 12 h au maximum. Toute écriture doit venir de `APP_ORIGIN`.
 Chaque événement de sécurité est journalisé dans la table `auth_events`.
 
-## Modules (lots 2 à 4)
+## Modules (lots 2 à 5)
 
 | Module | Qui y accède |
 |---|---|
@@ -57,6 +57,7 @@ Chaque événement de sécurité est journalisé dans la table `auth_events`.
 | Documents | dépôt, modification, archivage : administrateur, direction, assistante ; lecture : tous, sauf les documents « direction » ; suppression définitive : administrateur |
 | Mes applications (`/espace`) | chacun ses raccourcis ; écran prévu pour la direction et l'administrateur |
 | Coffre-fort (`/coffre`) | direction et administrateur, chacun le sien ; personne d'autre ne peut le lire, pas même l'administrateur |
+| Parapheur (`/parapheur`) | soumission : administrateur, direction, assistante ; décision (signer, refuser) : le seul signataire désigné, membre de la direction ou administrateur |
 
 `OFFICE_IPS` limite le pointage aux IP publiques du bureau (vide = partout) ; `WORKDAY_START` fixe l'heure
 d'arrivée attendue (heure d'Abidjan) au-delà de laquelle un pointage compte comme un retard.
@@ -85,6 +86,26 @@ reste est toujours téléchargé.
   erreurs sont dans le journal (`auth_events`, visibles par le propriétaire).
 - Phrase secrète et clé de secours perdues : le contenu est irrécupérable ; le propriétaire peut seulement
   effacer son coffre (mot de passe du compte + « EFFACER »).
+- Fichiers joints (scan de carte, contrat, certificat…) : chiffrés avec la même clé, par blocs de 64 Kio
+  (XChaCha20-Poly1305, nonce = préfixe aléatoire + numéro de bloc + drapeau « dernier bloc » : un fichier tronqué,
+  réordonné ou modifié ne se déchiffre pas). Nom, type, taille et empreinte sont chiffrés aussi. Stockés dans
+  `DOCUMENTS_DIR/vault/<utilisateur>/`, toujours téléchargés (jamais affichés par le navigateur), au plus
+  20 par élément et 500 Mo par coffre ; chaque téléchargement est journalisé.
+
+### Parapheur
+
+- L'assistante (ou la direction) soumet un **PDF** à un signataire ; le PDF est vérifié à l'envoi
+  (lisible, non chiffré). Le signataire est prévenu par email (`[Urgent]` si coché).
+- Le signataire lit, puis signe (mot de passe du compte redemandé, 5 essais / 15 min ; plusieurs documents à la fois
+  possible) ou refuse avec un motif obligatoire. Le demandeur reçoit la décision par email et peut envoyer une
+  nouvelle version après un refus, ou retirer sa demande.
+- Copie signée = le PDF d'origine **inchangé**, suivi d'une mise à jour incrémentale : un pied de page
+  « Signé électroniquement par … » sur chaque page et une page de certificat (signataire, fonction, date et heure,
+  IP, empreinte SHA-256 du document soumis, demandeur). Les N premiers octets de la copie signée sont donc le
+  fichier d'origine : son empreinte se vérifie. La copie est classée automatiquement dans Documents (référence
+  `P-AAAA-NNNN`).
+- C'est une **signature électronique simple** avec piste d'audit (`signature_events` : qui, quand, IP, empreinte),
+  pas une signature qualifiée avec certificat d'une autorité de certification.
 
 ## Déploiement (Dokploy)
 

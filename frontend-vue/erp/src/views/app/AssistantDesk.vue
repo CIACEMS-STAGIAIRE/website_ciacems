@@ -6,6 +6,7 @@ import { greeting, today } from './greeting'
 import './workspace.css'
 
 const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
+  { icon: 'pen', name: 'Parapheur', text: 'Soumettre un document à la signature du DG et suivre les retours', to: '/parapheur' },
   { icon: 'mail', name: 'Courrier', text: 'Enregistrer le courrier reçu et envoyé', to: '/documents?vue=courrier' },
   { icon: 'file', name: 'Documents', text: 'Déposer et retrouver un document par nom, date ou client', to: '/documents' },
   { icon: 'clock', name: 'Pointages', text: 'Qui est arrivé, qui est en retard aujourd’hui', to: '/pointages' },

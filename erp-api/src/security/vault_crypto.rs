@@ -179,6 +179,54 @@ pub fn validate_pin(pin: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------
+// Files: encrypted in chunks so they never have to sit whole in memory.
+//
+// Each chunk of 64 KiB is sealed on its own. Its nonce is a random 19-byte prefix (one per
+// file), the chunk number (4 bytes) and a final flag (1 byte): chunks cannot be reordered,
+// dropped, duplicated or cut off at the end without decryption failing.
+
+pub const FILE_CHUNK: usize = 64 * 1024;
+pub const FILE_TAG: usize = 16;
+pub const FILE_PREFIX_LEN: usize = 19;
+
+pub fn file_prefix() -> [u8; FILE_PREFIX_LEN] {
+    let mut p = [0u8; FILE_PREFIX_LEN];
+    rand::fill(&mut p[..]);
+    p
+}
+
+fn chunk_nonce(prefix: &[u8; FILE_PREFIX_LEN], index: u32, last: bool) -> XNonce {
+    let mut n = [0u8; NONCE_LEN];
+    n[..FILE_PREFIX_LEN].copy_from_slice(prefix);
+    n[FILE_PREFIX_LEN..FILE_PREFIX_LEN + 4].copy_from_slice(&index.to_be_bytes());
+    n[NONCE_LEN - 1] = u8::from(last);
+    XNonce::from(n)
+}
+
+pub fn seal_chunk(key: &[u8; 32], prefix: &[u8; FILE_PREFIX_LEN], index: u32, last: bool, plain: &[u8], aad: &[u8]) -> Vec<u8> {
+    cipher(key)
+        .encrypt(&chunk_nonce(prefix, index, last), Payload { msg: plain, aad })
+        .expect("encryption cannot fail for in-memory buffers")
+}
+
+pub fn open_chunk(key: &[u8; 32], prefix: &[u8; FILE_PREFIX_LEN], index: u32, last: bool, sealed: &[u8], aad: &[u8]) -> Option<Vec<u8>> {
+    cipher(key).decrypt(&chunk_nonce(prefix, index, last), Payload { msg: sealed, aad }).ok()
+}
+
+/// Number of chunks of a stored file, from its size on disk.
+pub fn file_chunks(stored_bytes: u64) -> u64 {
+    stored_bytes.div_ceil((FILE_CHUNK + FILE_TAG) as u64)
+}
+
+pub fn aad_file(user_id: Uuid, file_id: Uuid) -> Vec<u8> {
+    format!("ciacems-vault:file:{user_id}:{file_id}").into_bytes()
+}
+
+pub fn aad_file_meta(user_id: Uuid, file_id: Uuid) -> Vec<u8> {
+    format!("ciacems-vault:filemeta:{user_id}:{file_id}").into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +289,29 @@ mod tests {
         let typed = code.to_lowercase().replace('-', " ");
         assert_eq!(*normalize_recovery_code(&typed), code.replace('-', ""));
         assert_eq!(*normalize_recovery_code("oil-0"), "0110");
+    }
+
+    #[test]
+    fn file_chunks_roundtrip_and_tamper() {
+        let key = random_key();
+        let prefix = file_prefix();
+        let (user, file) = (Uuid::new_v4(), Uuid::new_v4());
+        let aad = aad_file(user, file);
+        let data: Vec<u8> = (0..FILE_CHUNK * 2 + 10).map(|i| (i % 251) as u8).collect();
+        let chunks: Vec<&[u8]> = data.chunks(FILE_CHUNK).collect();
+        let sealed: Vec<Vec<u8>> =
+            chunks.iter().enumerate().map(|(i, c)| seal_chunk(&key, &prefix, i as u32, i == chunks.len() - 1, c, &aad)).collect();
+        let stored: usize = sealed.iter().map(Vec::len).sum();
+        assert_eq!(file_chunks(stored as u64), 3);
+        let mut back = Vec::new();
+        for (i, s) in sealed.iter().enumerate() {
+            back.extend(open_chunk(&key, &prefix, i as u32, i == sealed.len() - 1, s, &aad).unwrap());
+        }
+        assert_eq!(back, data);
+        // Cut off after the first chunk: it is not marked final, so it does not open as such.
+        assert!(open_chunk(&key, &prefix, 0, true, &sealed[0], &aad).is_none());
+        // Swapped chunks or another file: refused.
+        assert!(open_chunk(&key, &prefix, 0, false, &sealed[1], &aad).is_none());
+        assert!(open_chunk(&key, &prefix, 0, false, &sealed[0], &aad_file(user, Uuid::new_v4())).is_none());
     }
 }

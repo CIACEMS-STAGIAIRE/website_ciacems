@@ -29,6 +29,19 @@ server {
   }
 
   # Dépôt de documents : seul point d'entrée qui accepte un gros corps (DOCUMENT_MAX_MB = 25 côté API).
+  # Même chose pour le parapheur (PDF à signer, nouvelle version) et les fichiers du coffre-fort.
+  location ~ ^/api/(signatures|signatures/[0-9a-fA-F-]+/version|vault/items/[0-9a-fA-F-]+/files)$ {
+    client_max_body_size 30m;
+    proxy_pass ${ERP_API_UPSTREAM};
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_request_buffering off;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+  }
+
   location = /api/documents {
     client_max_body_size 30m;
     proxy_pass ${ERP_API_UPSTREAM};
@@ -43,7 +56,7 @@ server {
 
   # Fichiers servis par l'API : en-têtes propres (le lecteur PDF du navigateur doit pouvoir s'ouvrir,
   # aucun script ne peut s'exécuter, la page ne peut pas être intégrée ailleurs).
-  location ~ ^/api/documents/[0-9a-fA-F-]+/file$ {
+  location ~ ^/api/(documents/[0-9a-fA-F-]+/file|signatures/[0-9a-fA-F-]+/(file|signed))$ {
     proxy_pass ${ERP_API_UPSTREAM};
     proxy_http_version 1.1;
     proxy_set_header Host $host;

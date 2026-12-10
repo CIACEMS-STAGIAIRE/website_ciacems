@@ -110,3 +110,10 @@ export function nullify<T extends Record<string, unknown>>(o: T): T {
   for (const [k, v] of Object.entries(o)) out[k] = v === '' ? null : v
   return out as T
 }
+
+export const signatureStatus: Record<string, [string, string]> = {
+  en_attente: ['À signer', 'warn'],
+  signe: ['Signé', 'ok'],
+  refuse: ['Refusé', 'danger'],
+  annule: ['Retiré', 'off'],
+}

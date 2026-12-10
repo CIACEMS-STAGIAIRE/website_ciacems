@@ -1,0 +1,374 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { api, ApiError } from '../../api'
+import { appHost, appInitials, appTone } from '../../appLook'
+import Icon from '../../components/Icon.vue'
+import Modal from '../../components/Modal.vue'
+import PinPad from '../../components/PinPad.vue'
+import SignDialog from '../../components/SignDialog.vue'
+import { fmtDate } from '../../labels'
+import { currentUser } from '../../session'
+import type { SignatureRequest } from '../../types'
+import { greeting, today } from './greeting'
+import './workspace.css'
+
+// Accueil du DG et du directeur technique : la journée en quatre chiffres, les
+// applications du quotidien, les documents à signer et le coffre-fort.
+
+interface Dashboard {
+  staff_total: number
+  present_today: number
+  projects_active: number
+  projects_at_risk: number
+  clients_active: number
+  clients_with_projects: number
+  to_sign: number
+}
+interface Shortcut {
+  id: string
+  label: string
+  url: string
+}
+interface VaultStatus {
+  configured: boolean
+  initialized: boolean
+  state: 'locked' | 'pin' | 'open'
+  locked_until: string | null
+  idle_seconds: number
+  item_count: number
+}
+
+const dash = ref<Dashboard | null>(null)
+const shortcuts = ref<Shortcut[]>([])
+const toSign = ref<SignatureRequest[]>([])
+const vault = ref<VaultStatus | null>(null)
+const loading = ref(true)
+const notice = ref('')
+
+async function loadVault() {
+  vault.value = await api<VaultStatus>('/vault').catch(() => null)
+}
+async function loadToSign() {
+  toSign.value = (await api<{ requests: SignatureRequest[] }>('/signatures?vue=a_signer&status=en_attente').catch(() => ({ requests: [] }))).requests
+}
+
+let poll: number | undefined
+onMounted(async () => {
+  const [d, s] = await Promise.all([
+    api<Dashboard>('/dashboard').catch(() => null),
+    api<{ shortcuts: Shortcut[] }>('/shortcuts').catch(() => ({ shortcuts: [] })),
+    loadVault(),
+    loadToSign(),
+  ])
+  dash.value = d
+  shortcuts.value = s.shortcuts
+  loading.value = false
+  // Le coffre se referme seul : l'état affiché suit.
+  poll = window.setInterval(() => {
+    if (vault.value?.state === 'open') loadVault()
+  }, 30_000)
+})
+onBeforeUnmount(() => clearInterval(poll))
+
+const waiting = computed(() => toSign.value.length)
+const kpis = computed(() => {
+  const d = dash.value
+  const n = (v?: number) => (d ? String(v ?? 0) : '…')
+  const rate = d && d.staff_total ? Math.round((d.present_today / d.staff_total) * 100) : 0
+  return [
+    { label: 'Projets en cours', value: n(d?.projects_active), sub: d ? (d.projects_at_risk ? `${d.projects_at_risk} à risque` : 'Aucun en retard') : '', warn: !!d?.projects_at_risk, to: '/projets' },
+    { label: 'Présents aujourd’hui', value: d ? `${d.present_today} / ${d.staff_total}` : '…', sub: d ? `${rate} % de l’équipe` : '', to: '/pointages' },
+    { label: 'Clients actifs', value: n(d?.clients_active), sub: d ? `${d.clients_with_projects} avec un projet en cours` : '', to: '/clients' },
+    { label: 'À signer', value: String(waiting.value), sub: 'Parapheur', warn: waiting.value > 0, to: '/parapheur' },
+  ]
+})
+
+// Raccourcis : ajout rapide (le réglage complet est sur « Mes applications »).
+const addOpen = ref(false)
+const form = ref({ label: '', url: '' })
+const saving = ref(false)
+const formError = ref('')
+function openAdd() {
+  form.value = { label: '', url: '' }
+  formError.value = ''
+  addOpen.value = true
+}
+async function addShortcut() {
+  saving.value = true
+  formError.value = ''
+  try {
+    shortcuts.value.push(await api<Shortcut>('/shortcuts', { body: form.value }))
+    addOpen.value = false
+  } catch (e) {
+    formError.value = e instanceof ApiError ? e.message : 'Enregistrement impossible.'
+  } finally {
+    saving.value = false
+  }
+}
+
+// Parapheur.
+const signing = ref<SignatureRequest[]>([])
+function onSigned(done: SignatureRequest[]) {
+  signing.value = []
+  const ids = new Set(done.map((r) => r.id))
+  toSign.value = toSign.value.filter((r) => !ids.has(r.id))
+  notice.value = done.length > 1 ? `${done.length} documents signés et classés dans Documents.` : `« ${done[0]?.title} » est signé et classé dans Documents.`
+}
+function detail(r: SignatureRequest) {
+  const parts = [r.requester_name ? `De ${r.requester_name}` : '', `${r.pages} page${r.pages > 1 ? 's' : ''}`]
+  if (r.due_date) parts.push(`avant le ${fmtDate(r.due_date)}`)
+  return parts.filter(Boolean).join(' · ')
+}
+
+// Coffre-fort : le code PIN suffit tant que la session est ouverte.
+const pinpad = ref<InstanceType<typeof PinPad>>()
+const pinBusy = ref(false)
+const pinError = ref('')
+async function unlock(pin: string) {
+  pinBusy.value = true
+  pinError.value = ''
+  try {
+    await api('/vault/unlock-pin', { body: { pin } })
+    await loadVault()
+  } catch (e) {
+    pinpad.value?.fail()
+    pinError.value = e instanceof ApiError ? e.message : 'Code refusé.'
+    if (e instanceof ApiError && e.status === 423) await loadVault()
+  } finally {
+    pinBusy.value = false
+  }
+}
+async function lockVault() {
+  await api('/vault/lock', { method: 'POST' }).catch(() => null)
+  await loadVault()
+}
+const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300) / 60))
+</script>
+
+<template>
+  <section class="home">
+    <header class="head rise d1">
+      <div>
+        <h1>{{ greeting(currentUser!.full_name) }}</h1>
+        <p>
+          {{ today() }}
+          <template v-if="waiting"> · <strong>{{ waiting }} document{{ waiting > 1 ? 's' : '' }}</strong> {{ waiting > 1 ? 'attendent' : 'attend' }} votre signature</template>
+          <template v-else-if="!loading"> · aucun document n’attend votre signature</template>
+        </p>
+      </div>
+      <RouterLink to="/tableau-de-bord" class="btn">Tableau de bord de l’entreprise <Icon name="right" :size="18" /></RouterLink>
+    </header>
+
+    <p v-if="notice" class="notice ok" role="status">{{ notice }}</p>
+
+    <div class="stats rise d2">
+      <RouterLink v-for="k in kpis" :key="k.label" :to="k.to" class="stat">
+        <span class="s-label">{{ k.label }}</span>
+        <strong>{{ k.value }}</strong>
+        <small :class="{ warn: k.warn }">{{ k.sub }}</small>
+      </RouterLink>
+    </div>
+
+    <div class="layout">
+      <div class="main">
+        <section class="rise d3">
+          <div class="sec-head">
+            <h2>Mes applications</h2>
+            <div class="sec-tools">
+              <RouterLink v-if="shortcuts.length" to="/espace" class="link">Organiser</RouterLink>
+              <button type="button" class="add" @click="openAdd"><Icon name="plus" :size="14" /> Ajouter un raccourci</button>
+            </div>
+          </div>
+          <div v-if="!loading && !shortcuts.length" class="empty">
+            Ajoutez ici les sites que vous ouvrez tous les jours : banque en ligne, e-Impôts, CNPS, messagerie…
+          </div>
+          <div v-else class="apps">
+            <a v-for="s in shortcuts" :key="s.id" class="app" :href="s.url" target="_blank" rel="noopener noreferrer" :title="s.url">
+              <span class="mark" :style="appTone(s.label)">{{ appInitials(s.label) }}</span>
+              <b>{{ s.label }}</b>
+              <small>{{ appHost(s.url) }}</small>
+            </a>
+          </div>
+        </section>
+
+        <section class="card sign-card rise d4">
+          <div class="sec-head">
+            <h2>Parapheur — à signer</h2>
+            <RouterLink to="/parapheur" class="link">Ouvrir le parapheur</RouterLink>
+          </div>
+          <p v-if="!loading && !toSign.length" class="calm"><Icon name="tick" :size="18" /> Rien à signer pour l’instant.</p>
+          <ul v-else class="docs">
+            <li v-for="r in toSign.slice(0, 6)" :key="r.id">
+              <span class="pdf">PDF</span>
+              <a :href="`/api/signatures/${r.id}/file`" target="_blank" rel="noopener" class="doc">
+                <b>{{ r.title }} <span v-if="r.urgent" class="status danger">Urgent</span></b>
+                <small>{{ detail(r) }}</small>
+              </a>
+              <button type="button" class="btn small" @click="signing = [r]">Signer</button>
+            </li>
+          </ul>
+          <div v-if="toSign.length > 1" class="sign-all">
+            <small v-if="toSign.length > 6">et {{ toSign.length - 6 }} autre(s) dans le parapheur</small>
+            <button type="button" class="btn small ghost" @click="signing = toSign.slice(0, 30)">Tout signer ({{ Math.min(toSign.length, 30) }})</button>
+          </div>
+        </section>
+      </div>
+
+      <aside class="vault rise d3">
+        <div class="v-head">
+          <div>
+            <h2>Coffre-fort</h2>
+            <p>Mes accès et mots de passe</p>
+          </div>
+          <RouterLink to="/coffre" class="v-icon" aria-label="Ouvrir le coffre-fort"><Icon :name="vault?.state === 'open' ? 'unlock' : 'lock'" :size="20" /></RouterLink>
+        </div>
+
+        <template v-if="!vault"><p class="v-text">Chargement…</p></template>
+        <template v-else-if="!vault.configured">
+          <p class="v-text">Le coffre-fort n’est pas encore activé sur le serveur.</p>
+        </template>
+        <template v-else-if="!vault.initialized">
+          <p class="v-text">Rangez-y les codes de la banque, des impôts, de la CNPS… chiffrés, lisibles par vous seul.</p>
+          <RouterLink to="/coffre" class="btn light">Créer mon coffre-fort</RouterLink>
+        </template>
+        <template v-else-if="vault.locked_until">
+          <p class="v-text">Trop d’essais : le coffre est bloqué jusqu’à {{ new Date(vault.locked_until).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Abidjan' }) }}.</p>
+        </template>
+        <template v-else-if="vault.state === 'open'">
+          <div class="v-open">
+            <span class="v-badge"><Icon name="unlock" :size="18" /> Ouvert</span>
+            <p class="v-text">{{ vault.item_count }} élément{{ vault.item_count > 1 ? 's' : '' }} · se referme après {{ idleMinutes }} min sans activité.</p>
+          </div>
+          <div class="v-actions">
+            <RouterLink to="/coffre" class="btn light">Voir mes accès</RouterLink>
+            <button type="button" class="btn dark-ghost" @click="lockVault"><Icon name="lock" :size="16" /> Fermer</button>
+          </div>
+        </template>
+        <template v-else-if="vault.state === 'pin'">
+          <p class="v-label">Saisissez votre code PIN</p>
+          <PinPad ref="pinpad" :busy="pinBusy" @submit="unlock" />
+          <p v-if="pinError" class="v-error" role="alert">{{ pinError }}</p>
+          <p class="v-foot">Verrouillage automatique après {{ idleMinutes }} min sans activité</p>
+        </template>
+        <template v-else>
+          <p class="v-text">Fermé. Ouvrez-le une fois avec votre phrase secrète ; ensuite, votre code PIN suffit pendant la session.</p>
+          <RouterLink to="/coffre" class="btn light">Ouvrir le coffre</RouterLink>
+        </template>
+      </aside>
+    </div>
+
+    <SignDialog :requests="signing" @close="signing = []" @signed="onSigned" />
+
+    <Modal :open="addOpen" title="Nouveau raccourci" @close="addOpen = false">
+      <form class="form" novalidate @submit.prevent="addShortcut">
+        <label class="field"><span>Nom</span><input v-model="form.label" maxlength="60" placeholder="Banque en ligne, e-Impôts, Webmail…" required /></label>
+        <label class="field">
+          <span>Adresse</span>
+          <input v-model="form.url" maxlength="500" inputmode="url" placeholder="https://…" required />
+          <small>L’adresse du site, telle qu’elle apparaît dans le navigateur.</small>
+        </label>
+        <p v-if="formError" class="notice error" role="alert">{{ formError }}</p>
+        <div class="form-actions">
+          <button type="button" class="btn ghost" @click="addOpen = false">Annuler</button>
+          <button class="btn" :disabled="saving || !form.label.trim() || !form.url.trim()">{{ saving ? 'Enregistrement…' : 'Ajouter' }}</button>
+        </div>
+      </form>
+    </Modal>
+  </section>
+</template>
+
+<style scoped>
+.home { display: grid; gap: 26px; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+.head h1 { font-size: clamp(28px, 3vw, 40px); font-weight: 700; letter-spacing: -.04em; line-height: 1.05; }
+.head p { color: var(--muted); font-size: 15px; margin-top: 8px; }
+.head p::first-letter { text-transform: uppercase; }
+.head p strong { color: var(--ink); font-weight: 650; }
+.head .btn { display: inline-flex; align-items: center; gap: 10px; flex: none; text-decoration: none; }
+/* La barre du haut (date, notifications, avatar) occupe le coin : le bouton passe dessous. */
+@media (min-width: 961px) { .head { align-items: flex-end; } .head .btn { margin-top: 72px; } }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.stat {
+  display: grid; gap: 6px; background: var(--tile); border-radius: 24px; padding: 20px 22px; text-decoration: none; color: var(--ink);
+  transition: transform .25s var(--ease), box-shadow .25s;
+}
+.stat:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(2, 31, 53, .08); }
+.s-label { font-size: 14px; color: var(--muted); }
+.stat strong { font-size: 32px; font-weight: 700; letter-spacing: -.035em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat small { font-size: 13px; color: var(--muted); }
+.stat small.warn { color: #b45309; font-weight: 500; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 26px; align-items: start; }
+.main { display: grid; gap: 26px; min-width: 0; }
+.sec-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.sec-head .link, .add { white-space: nowrap; }
+.sec-head h2 { font-size: 20px; font-weight: 650; letter-spacing: -.02em; }
+.sec-tools { display: flex; align-items: center; gap: 14px; }
+.link { color: var(--muted); font-size: 13.5px; text-decoration: none; }
+.link:hover { color: var(--ink); text-decoration: underline; }
+.add {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px;
+  padding: 9px 14px; border-radius: 12px; outline: 1.5px dashed var(--tile-2); outline-offset: -1.5px; cursor: pointer;
+}
+.add:hover { color: var(--ink); background: var(--surface); }
+
+.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; }
+.app {
+  display: grid; justify-items: center; align-content: start; gap: 4px; padding: 20px 12px 18px; background: var(--surface); border-radius: 22px;
+  text-decoration: none; color: var(--ink); text-align: center; min-width: 0; transition: transform .25s var(--ease), box-shadow .25s;
+}
+.app:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(2, 31, 53, .08); }
+.mark { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; font-weight: 700; font-size: 16px; letter-spacing: .02em; margin-bottom: 8px; }
+.app b { font-size: 14.5px; font-weight: 600; line-height: 1.25; max-width: 100%; overflow-wrap: anywhere; }
+.app small { color: var(--muted); font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sign-card { padding: 22px 22px 14px; }
+.sign-card .sec-head { margin-bottom: 4px; }
+.docs { list-style: none; margin: 0; padding: 0; }
+.docs li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.pdf { flex: none; width: 40px; height: 40px; border-radius: 11px; background: var(--frame); display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--muted); }
+.doc { flex: 1; min-width: 0; text-decoration: none; color: var(--ink); }
+.doc b { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 550; }
+.doc:hover b { text-decoration: underline; }
+.doc small { color: var(--muted); font-size: 13px; }
+.sign-all { display: flex; justify-content: flex-end; align-items: center; gap: 14px; padding: 10px 0 6px; border-top: 1px solid var(--line); color: var(--muted); }
+.calm { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; padding: 12px 0 10px; }
+
+.vault { background: #0d1117; color: #fff; border-radius: 30px; padding: 26px; display: grid; gap: 22px; position: sticky; top: 24px; }
+.v-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.v-head h2 { font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+.v-head p { color: #a3adbb; font-size: 14px; margin-top: 4px; }
+.v-icon { width: 44px; height: 44px; border-radius: 14px; background: rgba(255, 255, 255, .1); display: grid; place-items: center; color: var(--gold); }
+.v-icon:hover { background: rgba(255, 255, 255, .16); }
+.v-label { text-align: center; color: #d5dbe3; font-size: 15px; margin-bottom: -6px; }
+.v-text { color: #b6c0cc; font-size: 14.5px; line-height: 1.55; }
+.v-foot { text-align: center; color: #8a95a3; font-size: 12.5px; }
+.v-error { text-align: center; color: #ffb4a8; font-size: 13.5px; margin-top: -8px; }
+.v-open { display: grid; gap: 10px; }
+.v-badge { justify-self: start; display: inline-flex; align-items: center; gap: 6px; color: #7ee2a8; background: rgba(126, 226, 168, .12); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.v-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.vault .btn { text-decoration: none; justify-self: start; }
+.btn.dark-ghost { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .2); display: inline-flex; align-items: center; gap: 8px; }
+.btn.dark-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .3); }
+.vault :deep(.pinpad .keys button) { background: #1c2330; }
+.vault :deep(.pinpad .keys button:hover:not(:disabled)) { background: #273041; }
+
+.empty { color: var(--muted); font-size: 14px; line-height: 1.6; background: var(--surface); border-radius: 20px; padding: 18px; }
+.form { display: grid; gap: 16px; }
+
+@media (max-width: 1240px) {
+  .layout { grid-template-columns: 1fr; }
+  .vault { position: static; max-width: 520px; }
+}
+@media (max-width: 860px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .head { flex-direction: column; }
+}
+@media (max-width: 520px) {
+  .stat strong { font-size: 26px; }
+  .apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .docs li { flex-wrap: wrap; }
+  .docs li .btn { margin-left: 54px; }
+}
+</style>

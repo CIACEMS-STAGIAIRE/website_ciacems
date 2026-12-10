@@ -31,7 +31,7 @@ use crate::{
 
 pub const CATEGORIES: &[&str] =
     &["courrier_entrant", "courrier_sortant", "contrat", "devis", "facture", "administratif", "rh", "technique", "autre"];
-const VISIBILITIES: &[&str] = &["equipe", "direction"];
+pub(crate) const VISIBILITIES: &[&str] = &["equipe", "direction"];
 /// Who files documents and sees those reserved to the direction.
 const OFFICE: &[Role] = &[Role::Admin, Role::Direction, Role::Assistante];
 
@@ -40,7 +40,7 @@ fn is_office(me: &CurrentUser) -> bool {
 }
 
 /// Accepted types: extension → (MIME type, check of the first bytes).
-fn detect(file_name: &str, head: &[u8]) -> Option<&'static str> {
+pub(crate) fn detect(file_name: &str, head: &[u8]) -> Option<&'static str> {
     let ext = file_name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
     let zip = head.starts_with(b"PK\x03\x04");
     let ole = head.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]);
@@ -201,7 +201,7 @@ async fn clean(state: &AppState, m: Meta, fallback_title: &str) -> AppResult<Cle
 }
 
 /// File name as shown to people: no path, no control characters, bounded length.
-fn safe_name(raw: &str) -> String {
+pub(crate) fn safe_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_owned();
     let cleaned: String = cleaned.chars().rev().take(150).collect::<Vec<_>>().into_iter().rev().collect();
@@ -358,14 +358,7 @@ pub async fn file(
     let d = visible(&state, &me, id).await?;
     let f = tokio::fs::File::open(path_of(&state, id)).await.map_err(|e| AppError::Internal(e.into()))?;
     let inline = viewable(&d.mime) && !q.download;
-    // RFC 6266 / 5987: an ASCII fallback plus the exact UTF-8 name.
-    let ascii: String = d.file_name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
-    let encoded: String = d
-        .file_name
-        .bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
-        .collect();
-    let disposition = format!("{}; filename=\"{ascii}\"; filename*=UTF-8''{encoded}", if inline { "inline" } else { "attachment" });
+    let disposition = content_disposition(&d.file_name, inline);
     let mut res = Body::from_stream(tokio_util_stream(f)).into_response();
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(if inline { mime_static(&d.mime) } else { "application/octet-stream" }));
@@ -374,6 +367,16 @@ pub async fn file(
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     Ok(res)
+}
+
+/// RFC 6266 / 5987: an ASCII fallback plus the exact UTF-8 name.
+pub(crate) fn content_disposition(file_name: &str, inline: bool) -> String {
+    let ascii: String = file_name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
+    let encoded: String = file_name
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect();
+    format!("{}; filename=\"{ascii}\"; filename*=UTF-8''{encoded}", if inline { "inline" } else { "attachment" })
 }
 
 fn mime_static(m: &str) -> &'static str {
@@ -387,7 +390,7 @@ fn mime_static(m: &str) -> &'static str {
 }
 
 /// Reads the file in chunks without loading it whole in memory.
-fn tokio_util_stream(f: tokio::fs::File) -> impl futures_util::Stream<Item = std::io::Result<Vec<u8>>> {
+pub(crate) fn tokio_util_stream(f: tokio::fs::File) -> impl futures_util::Stream<Item = std::io::Result<Vec<u8>>> {
     use tokio::io::AsyncReadExt;
     futures_util::stream::unfold(Some(f), |state| async move {
         let mut f = state?;

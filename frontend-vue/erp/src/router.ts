@@ -27,7 +27,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./views/app/AppShell.vue'),
     children: [
       { path: '', redirect: () => (currentUser.value ? homeFor(currentUser.value.role) : '/connexion') },
-      { path: 'direction', component: () => import('./views/app/DirectionHome.vue'), meta: { roles: ['admin', 'direction'], title: 'Tableau de bord' } },
+      { path: 'direction', component: () => import('./views/app/HomeDG.vue'), meta: { roles: ['admin', 'direction'], title: 'Accueil' } },
+      { path: 'tableau-de-bord', component: () => import('./views/app/DirectionHome.vue'), meta: { roles: ['admin', 'direction'], title: 'Tableau de bord' } },
       { path: 'bureau', component: () => import('./views/app/AssistantDesk.vue'), meta: { roles: ['assistante'], title: 'Mon bureau' } },
       { path: 'mon-espace', component: () => import('./views/app/StaffHome.vue'), meta: { roles: ['employe', 'stagiaire'], title: 'Mon espace' } },
       { path: 'projets', component: () => import('./views/modules/ProjectsPage.vue'), meta: { title: 'Projets' } },
@@ -39,6 +40,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'rapports', component: () => import('./views/modules/ReportsPage.vue'), meta: { title: 'Rapports d’activité' } },
       { path: 'documents', component: () => import('./views/modules/DocumentsPage.vue'), meta: { title: 'Documents' } },
       { path: 'espace', component: () => import('./views/modules/MySpace.vue'), meta: { roles: ['admin', 'direction'], title: 'Mes applications' } },
+      { path: 'parapheur', component: () => import('./views/modules/ParapheurPage.vue'), meta: { roles: ['admin', 'direction', 'assistante'], title: 'Parapheur' } },
       { path: 'coffre', component: () => import('./views/modules/VaultPage.vue'), meta: { roles: ['admin', 'direction'], title: 'Coffre-fort' } },
       { path: 'comptes', component: () => import('./views/app/AdminUsers.vue'), meta: { roles: ['admin'], title: 'Comptes' } },
       { path: 'mon-compte', component: () => import('./views/app/MyAccount.vue'), meta: { title: 'Mon compte' } },

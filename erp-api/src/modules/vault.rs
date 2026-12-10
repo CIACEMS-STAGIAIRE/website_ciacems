@@ -14,8 +14,9 @@ use std::{
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Multipart, Path, State},
     http::StatusCode,
+    response::Response,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -511,10 +512,13 @@ pub async fn list_items(State(state): State<AppState>, user: CurrentUser) -> App
         .bind(user.id)
         .fetch_all(&state.pool)
         .await?;
+    let mut files = attachments_by_item(&state, &key, user.id).await?;
     let mut items = Vec::with_capacity(rows.len());
     for r in &rows {
         let d = decrypt(&key, user.id, r)?;
-        items.push((d.title.to_lowercase(), summary(r.id, &d, r.updated_at)));
+        let mut v = summary(r.id, &d, r.updated_at);
+        v["files"] = json!(files.remove(&r.id).unwrap_or_default());
+        items.push((d.title.to_lowercase(), v));
     }
     items.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(Json(json!({ "items": items.into_iter().map(|(_, v)| v).collect::<Vec<_>>() })))
@@ -591,7 +595,9 @@ pub async fn create_item(State(state): State<AppState>, user: CurrentUser, clien
     .fetch_one(&state.pool)
     .await?;
     audit(&state.pool, Some(user.id), Some(&user.email), "vault_item_added", &client, Some(&id.to_string())).await?;
-    Ok((StatusCode::CREATED, Json(summary(id, &data, updated_at))))
+    let mut v = summary(id, &data, updated_at);
+    v["files"] = json!([]);
+    Ok((StatusCode::CREATED, Json(v)))
 }
 
 pub async fn update_item(
@@ -621,10 +627,16 @@ pub async fn update_item(
 pub async fn delete_item(State(state): State<AppState>, user: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     require_manager(&user)?;
     state.vault_sessions.key(user.session_id, user.id, state.config.vault_idle)?;
+    let files: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM vault_attachments WHERE item_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user.id)
+        .fetch_all(&state.pool)
+        .await?;
     let r = sqlx::query("DELETE FROM vault_items WHERE id = $1 AND user_id = $2").bind(id).bind(user.id).execute(&state.pool).await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    remove_files(&state, user.id, &files).await;
     audit(&state.pool, Some(user.id), Some(&user.email), "vault_item_deleted", &client, Some(&id.to_string())).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -775,6 +787,11 @@ pub async fn reset(State(state): State<AppState>, user: CurrentUser, client: Cli
         return Err(AppError::NotFound);
     }
     state.vault_sessions.forget_user(user.id, None);
+    if let Err(e) = tokio::fs::remove_dir_all(vault_dir(&state, user.id)).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = %e, "could not remove the files of an erased vault");
+    }
     audit(&state.pool, Some(user.id), Some(&user.email), "vault_erased", &client, None).await?;
     notify(&state, &user, "Votre coffre-fort CIACEMS a été effacé", "Votre coffre-fort et tout son contenu viennent d'être effacés définitivement.");
     Ok(StatusCode::NO_CONTENT)
@@ -800,4 +817,284 @@ pub async fn events(State(state): State<AppState>, user: CurrentUser) -> AppResu
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(json!({ "events": events })))
+}
+
+// ---------------------------------------------------------------------------------------
+// Files attached to items (scans of cards, contracts, certificates…), encrypted on disk.
+
+/// Files per item and total size per vault.
+const MAX_FILES_PER_ITEM: i64 = 20;
+const MAX_VAULT_BYTES: i64 = 500 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+struct FileMeta {
+    name: String,
+    mime: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(FromRow)]
+struct AttachmentRow {
+    id: Uuid,
+    item_id: Uuid,
+    meta: Vec<u8>,
+    header: Vec<u8>,
+    stored_bytes: i64,
+    created_at: OffsetDateTime,
+}
+
+fn vault_dir(state: &AppState, user: Uuid) -> std::path::PathBuf {
+    state.config.documents_dir.join("vault").join(user.to_string())
+}
+
+fn file_meta(key: &DataKey, user: Uuid, row: &AttachmentRow) -> AppResult<FileMeta> {
+    let plain = vc::open(key, &row.meta, &vc::aad_file_meta(user, row.id))
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("vault file {} does not decrypt", row.id)))?;
+    serde_json::from_slice(&plain).map_err(|e| AppError::Internal(e.into()))
+}
+
+fn file_summary(row: &AttachmentRow, m: &FileMeta) -> Value {
+    json!({
+        "id": row.id,
+        "name": m.name,
+        "mime": m.mime,
+        "size": m.size,
+        "created_at": row.created_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default(),
+    })
+}
+
+/// Files of the vault, grouped by item.
+async fn attachments_by_item(state: &AppState, key: &DataKey, user: Uuid) -> AppResult<HashMap<Uuid, Vec<Value>>> {
+    let rows: Vec<AttachmentRow> = sqlx::query_as(
+        "SELECT id, item_id, meta, header, stored_bytes, created_at FROM vault_attachments WHERE user_id = $1 ORDER BY created_at",
+    )
+    .bind(user)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut out: HashMap<Uuid, Vec<Value>> = HashMap::new();
+    for r in &rows {
+        let m = file_meta(key, user, r)?;
+        out.entry(r.item_id).or_default().push(file_summary(r, &m));
+    }
+    Ok(out)
+}
+
+/// Removes the files of the given attachments from the disk (rows are already gone).
+async fn remove_files(state: &AppState, user: Uuid, ids: &[Uuid]) {
+    let dir = vault_dir(state, user);
+    for id in ids {
+        if let Err(e) = tokio::fs::remove_file(dir.join(id.to_string())).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = %e, "could not remove vault file {id}");
+        }
+    }
+}
+
+/// Multipart upload of one `file` part, encrypted as it arrives.
+pub async fn upload_attachment(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    client: Client,
+    Path(item_id): Path<Uuid>,
+    mut form: Multipart,
+) -> AppResult<(StatusCode, Json<Value>)> {
+    require_manager(&user)?;
+    let key = state.vault_sessions.key(user.session_id, user.id, state.config.vault_idle)?;
+    fetch_item(&state, user.id, item_id).await?;
+    let (files, total): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE item_id = $2), coalesce(sum(stored_bytes), 0)::bigint FROM vault_attachments WHERE user_id = $1",
+    )
+    .bind(user.id)
+    .bind(item_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if files >= MAX_FILES_PER_ITEM {
+        return Err(AppError::BadRequest(format!("{MAX_FILES_PER_ITEM} fichiers au plus par élément.")));
+    }
+    let id = Uuid::new_v4();
+    let dir = vault_dir(&state, user.id);
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| AppError::Internal(e.into()))?;
+    let tmp = dir.join(format!(".{id}.part"));
+    let result = receive_encrypted(&state, &key, user.id, id, &tmp, &mut form, MAX_VAULT_BYTES - total).await;
+    let (meta, stored) = match result {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(e);
+        }
+    };
+    tokio::fs::rename(&tmp, dir.join(id.to_string())).await.map_err(|e| AppError::Internal(e.into()))?;
+    let plain_meta = zeroize::Zeroizing::new(serde_json::to_vec(&meta).map_err(|e| AppError::Internal(e.into()))?);
+    let sealed_meta = vc::seal(&key, &plain_meta, &vc::aad_file_meta(user.id, id));
+    let row: Result<AttachmentRow, sqlx::Error> = sqlx::query_as(
+        "INSERT INTO vault_attachments (id, user_id, item_id, meta, header, stored_bytes) VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, item_id, meta, header, stored_bytes, created_at",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(item_id)
+    .bind(&sealed_meta)
+    .bind(&stored.0[..])
+    .bind(stored.1 as i64)
+    .fetch_one(&state.pool)
+    .await;
+    let row = match row {
+        Ok(r) => r,
+        Err(e) => {
+            remove_files(&state, user.id, &[id]).await;
+            return Err(e.into());
+        }
+    };
+    audit(&state.pool, Some(user.id), Some(&user.email), "vault_file_added", &client, Some(&id.to_string())).await?;
+    Ok((StatusCode::CREATED, Json(file_summary(&row, &meta))))
+}
+
+/// Reads the `file` part, checks its type from the first bytes, and writes it encrypted.
+/// Returns the metadata, the nonce prefix and the size on disk.
+async fn receive_encrypted(
+    state: &AppState,
+    key: &DataKey,
+    user: Uuid,
+    id: Uuid,
+    tmp: &std::path::Path,
+    form: &mut Multipart,
+    room: i64,
+) -> AppResult<(FileMeta, ([u8; vc::FILE_PREFIX_LEN], u64))> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncWriteExt;
+    let bad = |m: &str| AppError::BadRequest(m.to_owned());
+    let max = state.config.document_max_bytes.min(room.max(0) as usize);
+    let too_big = || {
+        if max < state.config.document_max_bytes {
+            AppError::BadRequest("Le coffre-fort est plein : 500 Mo de fichiers au plus. Supprimez des fichiers anciens.".into())
+        } else {
+            AppError::BadRequest(format!("Fichier trop lourd : {} Mo au plus.", max / (1024 * 1024)))
+        }
+    };
+    let aad = vc::aad_file(user, id);
+    let prefix = vc::file_prefix();
+    while let Some(mut field) = form.next_field().await.map_err(|_| bad("Envoi interrompu ou trop lourd."))? {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let name = super::documents::safe_name(field.file_name().unwrap_or(""));
+        let mut out = tokio::fs::File::create(tmp).await.map_err(|e| AppError::Internal(e.into()))?;
+        let mut hasher = Sha256::new();
+        let mut size = 0usize;
+        let mut stored = 0u64;
+        let mut index = 0u32;
+        let mut head = Vec::with_capacity(4096);
+        let mut buf = zeroize::Zeroizing::new(Vec::with_capacity(vc::FILE_CHUNK * 2));
+        while let Some(chunk) = field.chunk().await.map_err(|_| too_big())? {
+            size += chunk.len();
+            if size > max {
+                return Err(too_big());
+            }
+            if head.len() < 4096 {
+                head.extend_from_slice(&chunk[..chunk.len().min(4096 - head.len())]);
+            }
+            hasher.update(&chunk);
+            buf.extend_from_slice(&chunk);
+            // Keep at least one byte back: the final chunk is sealed differently.
+            while buf.len() > vc::FILE_CHUNK {
+                let sealed = vc::seal_chunk(key, &prefix, index, false, &buf[..vc::FILE_CHUNK], &aad);
+                out.write_all(&sealed).await.map_err(|e| AppError::Internal(e.into()))?;
+                stored += sealed.len() as u64;
+                index += 1;
+                buf.drain(..vc::FILE_CHUNK);
+            }
+        }
+        if size == 0 {
+            return Err(bad("Le fichier est vide."));
+        }
+        let mime = super::documents::detect(&name, &head).ok_or_else(|| {
+            bad("Type de fichier refusé ou contenu qui ne correspond pas à l'extension. Acceptés : PDF, images, Word, Excel, PowerPoint, OpenDocument, ZIP, TXT, CSV.")
+        })?;
+        let sealed = vc::seal_chunk(key, &prefix, index, true, &buf, &aad);
+        out.write_all(&sealed).await.map_err(|e| AppError::Internal(e.into()))?;
+        stored += sealed.len() as u64;
+        out.flush().await.map_err(|e| AppError::Internal(e.into()))?;
+        let meta = FileMeta { name, mime: mime.to_owned(), size: size as u64, sha256: hex::encode(hasher.finalize()) };
+        return Ok((meta, (prefix, stored)));
+    }
+    Err(bad("Choisissez un fichier."))
+}
+
+async fn fetch_attachment(state: &AppState, user: Uuid, id: Uuid) -> AppResult<AttachmentRow> {
+    sqlx::query_as("SELECT id, item_id, meta, header, stored_bytes, created_at FROM vault_attachments WHERE id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+/// Decrypts the file as it is sent. Always downloaded, never displayed by the browser.
+pub async fn download_attachment(State(state): State<AppState>, user: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<Response> {
+    use axum::{
+        body::Body,
+        http::{HeaderValue, header},
+        response::IntoResponse,
+    };
+    use tokio::io::AsyncReadExt;
+    require_manager(&user)?;
+    let key = state.vault_sessions.key(user.session_id, user.id, state.config.vault_idle)?;
+    let row = fetch_attachment(&state, user.id, id).await?;
+    let meta = file_meta(&key, user.id, &row)?;
+    let prefix: [u8; vc::FILE_PREFIX_LEN] =
+        row.header.as_slice().try_into().map_err(|_| AppError::Internal(anyhow::anyhow!("vault file {id}: bad header")))?;
+    let f = tokio::fs::File::open(vault_dir(&state, user.id).join(id.to_string())).await.map_err(|e| AppError::Internal(e.into()))?;
+    let chunks = vc::file_chunks(row.stored_bytes as u64);
+    let aad = vc::aad_file(user.id, id);
+    audit(&state.pool, Some(user.id), Some(&user.email), "vault_file_download", &client, Some(&id.to_string())).await?;
+    // Chunk by chunk: a chunk that does not decrypt ends the download with an error.
+    let stream = futures_util::stream::unfold(Some((f, 0u64)), move |st| {
+        let (key, aad) = (key.clone(), aad.clone());
+        async move {
+            let (mut f, index) = st?;
+            if index >= chunks {
+                return None;
+            }
+            let mut sealed = vec![0u8; vc::FILE_CHUNK + vc::FILE_TAG];
+            let mut filled = 0;
+            while filled < sealed.len() {
+                match f.read(&mut sealed[filled..]).await {
+                    Ok(0) => break,
+                    Ok(n) => filled += n,
+                    Err(e) => return Some((Err(e), None)),
+                }
+            }
+            sealed.truncate(filled);
+            let last = index + 1 == chunks;
+            match vc::open_chunk(&key, &prefix, index as u32, last, &sealed, &aad) {
+                Some(plain) => Some((Ok(plain), Some((f, index + 1)))),
+                None => Some((Err(std::io::Error::other("vault file does not decrypt")), None)),
+            }
+        }
+    });
+    let mut res = Body::from_stream(stream).into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(meta.size));
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&super::documents::content_disposition(&meta.name, false)).map_err(|e| AppError::Internal(e.into()))?,
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    Ok(res)
+}
+
+pub async fn delete_attachment(State(state): State<AppState>, user: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+    require_manager(&user)?;
+    state.vault_sessions.key(user.session_id, user.id, state.config.vault_idle)?;
+    let r = sqlx::query("DELETE FROM vault_attachments WHERE id = $1 AND user_id = $2").bind(id).bind(user.id).execute(&state.pool).await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    remove_files(&state, user.id, &[id]).await;
+    audit(&state.pool, Some(user.id), Some(&user.email), "vault_file_deleted", &client, Some(&id.to_string())).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

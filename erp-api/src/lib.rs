@@ -6,6 +6,7 @@ pub mod config;
 pub mod error;
 pub mod mail;
 pub mod modules;
+pub mod pdfsign;
 pub mod security;
 pub mod state;
 pub mod users;
@@ -21,7 +22,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{attendance, clients, dashboard, documents, projects, reports, shortcuts, staff, vault},
+    modules::{attendance, clients, dashboard, documents, projects, reports, shortcuts, signatures, staff, vault},
     state::AppState,
 };
 
@@ -85,7 +86,29 @@ pub fn build_router(state: AppState) -> Router {
         .route("/vault/passphrase", post(vault::change_passphrase))
         .route("/vault/recover", post(vault::recover))
         .route("/vault/reset", post(vault::reset))
-        .route("/vault/events", get(vault::events));
+        .route("/vault/events", get(vault::events))
+        .route(
+            "/vault/items/{id}/files",
+            post(vault::upload_attachment).layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
+        )
+        .route("/vault/files/{id}", get(vault::download_attachment).delete(vault::delete_attachment))
+        .route(
+            "/signatures",
+            get(signatures::list)
+                .post(signatures::create)
+                .layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
+        )
+        .route("/signatures/signers", get(signatures::signers))
+        .route("/signatures/sign", post(signatures::sign))
+        .route("/signatures/{id}", get(signatures::get))
+        .route(
+            "/signatures/{id}/version",
+            post(signatures::new_version).layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
+        )
+        .route("/signatures/{id}/refuse", post(signatures::refuse))
+        .route("/signatures/{id}/cancel", post(signatures::cancel))
+        .route("/signatures/{id}/file", get(signatures::file))
+        .route("/signatures/{id}/signed", get(signatures::signed_file));
 
     Router::new()
         .nest("/api", api)

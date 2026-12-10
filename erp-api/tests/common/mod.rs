@@ -83,7 +83,8 @@ impl App {
         req.extensions_mut().insert(ConnectInfo("10.2.0.1:40000".parse::<SocketAddr>().unwrap()));
         let res = self.router.clone().oneshot(req).await.unwrap();
         let (parts, body) = res.into_parts();
-        (parts.status, parts.headers, body.collect().await.unwrap().to_bytes().to_vec())
+        // A body that fails mid-stream (a file that does not decrypt) comes back empty.
+        (parts.status, parts.headers, body.collect().await.map(|b| b.to_bytes().to_vec()).unwrap_or_default())
     }
 
     pub fn last_email_to(&self, to: &str) -> Email {

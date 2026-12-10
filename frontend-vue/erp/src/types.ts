@@ -103,3 +103,44 @@ export interface Doc {
   uploaded_by_name: string | null
   created_at: string
 }
+
+export interface SignatureRequest {
+  id: string
+  reference: string
+  title: string
+  note: string | null
+  category: string
+  visibility: 'equipe' | 'direction'
+  client_id: string | null
+  client_name: string | null
+  project_id: string | null
+  project_name: string | null
+  signer_id: string
+  signer_name: string
+  requested_by: string | null
+  requester_name: string | null
+  status: 'en_attente' | 'signe' | 'refuse' | 'annule'
+  due_date: string | null
+  urgent: boolean
+  version: number
+  file_name: string
+  size_bytes: number
+  sha256: string
+  pages: number
+  decided_at: string | null
+  decision_comment: string | null
+  signed_sha256: string | null
+  signed_size: number | null
+  document_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SignatureEvent {
+  action: 'soumis' | 'nouvelle_version' | 'signe' | 'refuse' | 'annule'
+  actor_name: string | null
+  comment: string | null
+  ip: string
+  sha256: string | null
+  created_at: string
+}
