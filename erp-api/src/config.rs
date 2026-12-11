@@ -105,6 +105,9 @@ pub struct Config {
     pub limits: AuthLimits,
     /// Public IPs of the office. When set, attendance can only be recorded from them.
     pub office_ips: Vec<std::net::IpAddr>,
+    /// Office location (OFFICE_LAT / OFFICE_LON). When set, a check-in away from the office
+    /// network must come with a position within the radius.
+    pub office_geo: Option<crate::geo::OfficeGeo>,
     /// Start of the working day (Abidjan time, HH:MM). Later arrivals count as late.
     pub workday_start: String,
     /// Folder where uploaded documents are stored (a persistent volume in production).
@@ -184,6 +187,23 @@ impl Config {
                     .collect::<Result<_>>()?,
                 None => Vec::new(),
             },
+            office_geo: match (var("OFFICE_LAT"), var("OFFICE_LON")) {
+                (Some(lat), Some(lon)) => {
+                    let lat: f64 = lat.parse().map_err(|_| anyhow::anyhow!("OFFICE_LAT is not valid"))?;
+                    let lon: f64 = lon.parse().map_err(|_| anyhow::anyhow!("OFFICE_LON is not valid"))?;
+                    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+                        bail!("OFFICE_LAT / OFFICE_LON are out of range");
+                    }
+                    let radius_m: f64 = parse_or("OFFICE_RADIUS_M", 50.0)?;
+                    let max_accuracy_m: f64 = parse_or("GEO_MAX_ACCURACY_M", 100.0)?;
+                    if !(radius_m > 0.0 && max_accuracy_m > 0.0) {
+                        bail!("OFFICE_RADIUS_M and GEO_MAX_ACCURACY_M must be positive");
+                    }
+                    Some(crate::geo::OfficeGeo { lat, lon, radius_m, max_accuracy_m })
+                }
+                (None, None) => None,
+                _ => bail!("OFFICE_LAT and OFFICE_LON go together"),
+            },
             workday_start: {
                 let v = var("WORKDAY_START").unwrap_or_else(|| "08:30".into());
                 let ok = v.len() == 5 && v.as_bytes()[2] == b':' && v[..2].parse::<u8>().is_ok_and(|h| h < 24) && v[3..].parse::<u8>().is_ok_and(|m| m < 60);
@@ -248,6 +268,7 @@ impl Config {
             reset_ttl: Duration::from_secs(30 * 60),
             limits: AuthLimits::default(),
             office_ips: Vec::new(),
+            office_geo: None,
             workday_start: "08:30".into(),
             documents_dir: std::env::temp_dir().join(format!("erp-docs-{}", uuid::Uuid::new_v4())),
             document_max_bytes: 1024 * 1024,

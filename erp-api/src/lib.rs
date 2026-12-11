@@ -4,6 +4,7 @@ pub mod admin;
 pub mod auth;
 pub mod config;
 pub mod error;
+pub mod geo;
 pub mod mail;
 pub mod modules;
 pub mod pdfsign;
