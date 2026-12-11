@@ -59,7 +59,7 @@ Sessions : cookie `__Host-` HttpOnly, Secure, SameSite=Strict ; seul le hash du 
 expiration après 2 h d'inactivité et 12 h au maximum. Toute écriture doit venir de `APP_ORIGIN`.
 Chaque événement de sécurité est journalisé dans la table `auth_events`.
 
-## Modules (lots 2 à 5)
+## Modules (lots 2 à 6)
 
 | Module | Qui y accède |
 |---|---|
@@ -67,15 +67,48 @@ Chaque événement de sécurité est journalisé dans la table `auth_events`.
 | Projets et tâches | direction : tout ; chef de projet : son projet ; les autres : les projets où une tâche leur est assignée (ils peuvent en changer le statut) |
 | Clients | administrateur, direction, assistante |
 | Personnel | lecture : administrateur, direction, assistante ; modification de la fiche et du rôle : administrateur |
-| Pointages | chacun pointe pour soi ; la vue de l'équipe est réservée à la direction et à l'assistante |
+| Pointages | chacun pointe pour soi, au cabinet (réseau du bureau ou position à moins de 50 m) ; la vue de l'équipe est réservée à la direction et à l'assistante |
+| Congés (`/conges`) | chacun demande les siens ; décision, calendrier et soldes : administrateur et direction (voir ci-dessous) ; l'assistante ne voit que les siens |
 | Rapports d'activité | chacun rédige le sien (un par semaine, lundi → dimanche) ; la direction lit, valide ou renvoie avec un commentaire obligatoire |
 | Documents | dépôt, modification, archivage : administrateur, direction, assistante ; lecture : tous, sauf les documents « direction » ; suppression définitive : administrateur |
 | Mes applications (`/espace`) | chacun ses raccourcis ; écran prévu pour la direction et l'administrateur |
 | Coffre-fort (`/coffre`) | direction et administrateur, chacun le sien ; personne d'autre ne peut le lire, pas même l'administrateur |
 | Parapheur (`/parapheur`) | soumission : administrateur, direction, assistante ; décision (signer, refuser) : le seul signataire désigné, membre de la direction ou administrateur |
 
-`OFFICE_IPS` limite le pointage aux IP publiques du bureau (vide = partout) ; `WORKDAY_START` fixe l'heure
-d'arrivée attendue (heure d'Abidjan) au-delà de laquelle un pointage compte comme un retard.
+### Pointage
+
+Un pointage (arrivée ou départ) est accepté :
+- depuis le **réseau du cabinet** : l'IP vue par le serveur est dans `OFFICE_IPS` (méthode « réseau ») ;
+- sinon avec la **position du téléphone** : à moins de `OFFICE_RADIUS_M` (50 m) du point
+  `OFFICE_LAT` / `OFFICE_LON`, mesurée à ± `GEO_MAX_ACCURACY_M` (100 m) près (méthode « position »).
+  La distance et la précision sont enregistrées et visibles par la direction (« À 23 m (± 15 m) »).
+- Ni `OFFICE_IPS` ni position configurés : pointage libre (développement).
+
+L'administrateur voit sur l'écran Pointages l'IP publique vue par le serveur : depuis un poste du cabinet,
+c'est la valeur à mettre dans `OFFICE_IPS`. La géolocalisation du navigateur exige HTTPS.
+`WORKDAY_START` fixe l'heure d'arrivée attendue (heure d'Abidjan) au-delà de laquelle un pointage compte
+comme un retard. Une personne en congé accepté apparaît « En congé » au lieu d'« Absent ».
+
+### Congés
+
+| Demandeur | Qui décide (un seul accord suffit) | Qui voit la demande |
+|---|---|---|
+| Employé, stagiaire, assistante | administrateur **ou** direction | le demandeur, administrateur, direction |
+| Administrateur (DT) | direction | le demandeur, direction |
+| Direction (DG) | personne : l'absence est **déclarée**, acceptée d'office | le DG, administrateur (prévenu par email) |
+
+- Types : congé payé, permission exceptionnelle (motif obligatoire), maladie, absence sans solde. Justificatif
+  facultatif (PDF ou image) pour la maladie et la permission, stocké dans `DOCUMENTS_DIR/conges/`.
+- Décompte en jours ouvrés : lundi → vendredi, jours fériés exclus (table `public_holidays`, tenue par
+  l'administrateur dans Congés → Soldes ; les fêtes religieuses à date variable sont à saisir chaque année),
+  demi-journées possibles au premier et au dernier jour.
+- Solde (congés payés) = 2,2 jours par mois complet depuis la plus tardive de la date d'embauche et
+  `LEAVE_START_DATE`, + ajustements, − congés payés acceptés. Les stagiaires n'en acquièrent pas.
+  Une demande peut dépasser le solde : celui qui décide en est averti.
+- Ajustement (report, rattrapage des droits antérieurs) : par un décideur, sur le solde d'une personne qu'il voit,
+  jamais le sien ; par demi-journée, motif obligatoire, tracé.
+- Refus : commentaire obligatoire. Annulation par le demandeur tant que la demande est en attente, ou acceptée
+  et pas encore commencée. Chaque étape est dans `leave_events` et notifiée par email.
 
 Rapports : brouillon → remis → validé, ou « à revoir » (retour au rédacteur, qui corrige puis remet).
 Un rapport remis ou validé n'est plus modifiable par son auteur.
@@ -129,12 +162,13 @@ reste est toujours téléchargé.
    Variables : voir `.env.example`, avec `COOKIE_SECURE=true`, `APP_ORIGIN=https://erp.ciacems.net`,
    `MAIL_TRANSPORT=smtp`, SMTP Hostinger (`smtp.hostinger.com`, 465, `SMTP_TLS=implicit`),
    `PASSWORD_PEPPER` long et aléatoire (à ne jamais changer), `TRUSTED_PROXY_HOPS=2` (Traefik puis Nginx),
-   `OFFICE_IPS` = IP publique de la box du bureau.
+   `OFFICE_IPS` = IP publique de la box du bureau ; `OFFICE_LAT` / `OFFICE_LON` = position du cabinet,
+   `OFFICE_RADIUS_M=50`, `GEO_MAX_ACCURACY_M=100` ; `LEAVE_START_DATE` = date de mise en service des congés.
    `VAULT_KEY` = `openssl rand -base64 32`, gardé aussi hors du serveur : perdu ou changé, plus aucun coffre ne s'ouvre.
    **Volume persistant** monté sur `/data/documents` (Dokploy → Advanced → Volumes), à inclure dans les
    sauvegardes avec la base : sans lui, les documents disparaissent à chaque redéploiement.
 3. Application `erp-web` : `frontend-vue/Dockerfile.erp`, domaine `erp.ciacems.net` (HTTPS Traefik).
-   `ERP_API_UPSTREAM` vaut `http://erp-api:8080` par défaut. Nginx accepte 30 Mo sur `/api/documents`
+   `ERP_API_UPSTREAM` vaut `http://erp-api:8080` par défaut. Nginx accepte 30 Mo sur `/api/documents` (et les justificatifs de congé)
    (64 Ko ailleurs) : à relever en même temps que `DOCUMENT_MAX_MB`.
 4. Premier compte : `docker exec -it <conteneur erp-api> erp-api create-admin --email … --name "…"`.
 
