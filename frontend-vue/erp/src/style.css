@@ -21,7 +21,7 @@
   --ease: cubic-bezier(.2, .7, .2, 1);
   font-family: var(--font);
   color: var(--ink);
-  background: var(--canvas);
+  background: var(--frame);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
 }
