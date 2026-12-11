@@ -52,7 +52,7 @@ pub fn accrued_tenths(start: Option<Date>, go_live: Option<Date>, today: Date) -
 pub fn format_days(tenths: i32) -> String {
     let sign = if tenths < 0 { "-" } else { "" };
     let a = tenths.unsigned_abs();
-    let number = if a % 10 == 0 { format!("{}", a / 10) } else { format!("{},{}", a / 10, a % 10) };
+    let number = if a.is_multiple_of(10) { format!("{}", a / 10) } else { format!("{},{}", a / 10, a % 10) };
     format!("{sign}{number} {}", if a >= 20 { "jours" } else { "jour" })
 }
 
