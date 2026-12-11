@@ -59,6 +59,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/attendance/me", get(attendance::mine))
         .route("/attendance/check-in", post(attendance::check_in))
         .route("/attendance/check-out", post(attendance::check_out))
+        .route("/attendance/my-ip", get(attendance::my_ip))
         .route("/reports", get(reports::team))
         .route("/reports/mine", get(reports::mine).put(reports::save_mine))
         .route("/reports/{id}", get(reports::get))

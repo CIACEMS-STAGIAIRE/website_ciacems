@@ -1,5 +1,6 @@
 //! Attendance: arrival and departure, once a day, in Abidjan time (UTC).
-//! If OFFICE_IPS is set, attendance is only accepted from the office network.
+//! When OFFICE_IPS or the office position (OFFICE_LAT / OFFICE_LON) is set, attendance is only
+//! accepted from the office network or from a position within the radius of the office.
 
 use axum::{
     Json,
@@ -15,6 +16,7 @@ use super::require_roles;
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    geo::{self, GeoCheck},
     security::client::Client,
     state::AppState,
     users::Role,
@@ -42,17 +44,67 @@ macro_rules! record_select {
     };
 }
 
-fn office_check(state: &AppState, client: &Client) -> AppResult<()> {
-    let ips = &state.config.office_ips;
-    if ips.is_empty() || ips.contains(&client.ip) {
-        Ok(())
-    } else {
-        Err(AppError::BadRequest("Le pointage n'est possible que depuis le réseau du bureau.".into()))
+/// Position sent by the browser. An empty body (`{}`) means "no position".
+#[derive(Deserialize, Default)]
+pub struct Pos {
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub accuracy: Option<f64>,
+}
+
+/// Where a check-in was accepted from.
+pub struct Place {
+    pub method: &'static str,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub accuracy: Option<f64>,
+    pub distance: Option<f64>,
+}
+
+/// Office network, or a position close enough to the office; anywhere if neither is configured.
+fn place_check(state: &AppState, client: &Client, pos: Option<Pos>) -> AppResult<Place> {
+    let cfg = &state.config;
+    let none = |method| Place { method, lat: None, lon: None, accuracy: None, distance: None };
+    if cfg.office_ips.contains(&client.ip) {
+        return Ok(none("reseau"));
+    }
+    let Some(office) = &cfg.office_geo else {
+        return if cfg.office_ips.is_empty() {
+            Ok(none("libre"))
+        } else {
+            Err(AppError::BadRequest("Le pointage n'est possible que depuis le réseau du bureau.".into()))
+        };
+    };
+    let p = pos.unwrap_or_default();
+    let (lat, lon, accuracy) = match (p.lat, p.lon, p.accuracy) {
+        (None, None, None) => {
+            return Err(AppError::BadRequest("Autorisez la localisation pour pointer, ou connectez-vous au réseau du cabinet.".into()));
+        }
+        (Some(lat), Some(lon), Some(accuracy)) => (lat, lon, accuracy),
+        _ => return Err(AppError::BadRequest("Position invalide.".into())),
+    };
+    match geo::check(office, lat, lon, accuracy) {
+        GeoCheck::Ok { distance_m } => Ok(Place {
+            method: "position",
+            lat: Some(lat),
+            lon: Some(lon),
+            accuracy: Some(accuracy),
+            distance: Some(distance_m),
+        }),
+        GeoCheck::TooFar { distance_m } => Err(AppError::BadRequest(format!(
+            "Vous êtes à {} m du cabinet : le pointage n'est possible que sur place.",
+            distance_m.round() as i64
+        ))),
+        GeoCheck::TooImprecise { accuracy_m } => Err(AppError::BadRequest(format!(
+            "Position trop imprécise (± {} m) : activez la localisation précise ou connectez-vous au Wi-Fi du cabinet.",
+            accuracy_m.round() as i64
+        ))),
+        GeoCheck::Invalid => Err(AppError::BadRequest("Position invalide.".into())),
     }
 }
 
 /// Today's record and the last 30 days for the signed-in person.
-pub async fn mine(State(state): State<AppState>, me: CurrentUser) -> AppResult<Json<Value>> {
+pub async fn mine(State(state): State<AppState>, me: CurrentUser, client: Client) -> AppResult<Json<Value>> {
     let rows: Vec<Record> = sqlx::query_as(record_select!(
         "WHERE user_id = $1 AND day > (now() AT TIME ZONE 'Africa/Abidjan')::date - 30 ORDER BY day DESC"
     ))
@@ -66,20 +118,27 @@ pub async fn mine(State(state): State<AppState>, me: CurrentUser) -> AppResult<J
         "today": current,
         "history": rows,
         "workday_start": state.config.workday_start,
-        "office_only": !state.config.office_ips.is_empty(),
+        "office_only": !state.config.office_ips.is_empty() || state.config.office_geo.is_some(),
+        "geo_required": state.config.office_geo.is_some(),
+        "office_network": state.config.office_ips.contains(&client.ip),
     })))
 }
 
-pub async fn check_in(State(state): State<AppState>, me: CurrentUser, client: Client) -> AppResult<Json<Value>> {
-    office_check(&state, &client)?;
+pub async fn check_in(State(state): State<AppState>, me: CurrentUser, client: Client, pos: Option<Json<Pos>>) -> AppResult<Json<Value>> {
+    let p = place_check(&state, &client, pos.map(|Json(p)| p))?;
     let r = sqlx::query(
-        "INSERT INTO attendance (id, user_id, day, check_in, ip_in)
-         VALUES ($1, $2, (now() AT TIME ZONE 'Africa/Abidjan')::date, now(), $3)
+        "INSERT INTO attendance (id, user_id, day, check_in, ip_in, method_in, lat_in, lon_in, accuracy_in, distance_in)
+         VALUES ($1, $2, (now() AT TIME ZONE 'Africa/Abidjan')::date, now(), $3, $4, $5, $6, $7, $8)
          ON CONFLICT (user_id, day) DO NOTHING",
     )
     .bind(Uuid::new_v4())
     .bind(me.id)
     .bind(client.ip.to_string())
+    .bind(p.method)
+    .bind(p.lat)
+    .bind(p.lon)
+    .bind(p.accuracy)
+    .bind(p.distance)
     .execute(&state.pool)
     .await?;
     if r.rows_affected() == 0 {
@@ -88,14 +147,20 @@ pub async fn check_in(State(state): State<AppState>, me: CurrentUser, client: Cl
     Ok(Json(json!({ "message": "Arrivée enregistrée. Bonne journée !" })))
 }
 
-pub async fn check_out(State(state): State<AppState>, me: CurrentUser, client: Client) -> AppResult<Json<Value>> {
-    office_check(&state, &client)?;
+pub async fn check_out(State(state): State<AppState>, me: CurrentUser, client: Client, pos: Option<Json<Pos>>) -> AppResult<Json<Value>> {
+    let p = place_check(&state, &client, pos.map(|Json(p)| p))?;
     let r = sqlx::query(
-        "UPDATE attendance SET check_out = now(), ip_out = $2
+        "UPDATE attendance SET check_out = now(), ip_out = $2, method_out = $3, lat_out = $4, lon_out = $5,
+                accuracy_out = $6, distance_out = $7
          WHERE user_id = $1 AND day = (now() AT TIME ZONE 'Africa/Abidjan')::date AND check_out IS NULL",
     )
     .bind(me.id)
     .bind(client.ip.to_string())
+    .bind(p.method)
+    .bind(p.lat)
+    .bind(p.lon)
+    .bind(p.accuracy)
+    .bind(p.distance)
     .execute(&state.pool)
     .await?;
     if r.rows_affected() == 0 {
@@ -121,6 +186,9 @@ pub struct DayRow {
     pub check_out: Option<OffsetDateTime>,
     pub late: Option<bool>,
     pub minutes: Option<i64>,
+    pub method_in: Option<String>,
+    pub distance_in: Option<f64>,
+    pub accuracy_in: Option<f64>,
 }
 
 /// Everyone's attendance for a day (direction and assistant).
@@ -129,7 +197,8 @@ pub async fn day(State(state): State<AppState>, me: CurrentUser, Query(q): Query
     let rows: Vec<DayRow> = sqlx::query_as(
         "SELECT u.id AS user_id, u.full_name, u.role, u.job_title, a.check_in, a.check_out,
                 ((a.check_in AT TIME ZONE 'Africa/Abidjan')::time > $2::time) AS late,
-                (extract(epoch FROM a.check_out - a.check_in) / 60)::bigint AS minutes
+                (extract(epoch FROM a.check_out - a.check_in) / 60)::bigint AS minutes,
+                a.method_in, a.distance_in, a.accuracy_in
          FROM users u
          LEFT JOIN attendance a ON a.user_id = u.id AND a.day = coalesce($1, (now() AT TIME ZONE 'Africa/Abidjan')::date)
          WHERE u.is_active
@@ -140,4 +209,10 @@ pub async fn day(State(state): State<AppState>, me: CurrentUser, Query(q): Query
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(json!({ "rows": rows, "workday_start": state.config.workday_start })))
+}
+
+/// The public IP the server sees for this request (administrator), to fill OFFICE_IPS from the office.
+pub async fn my_ip(me: CurrentUser, client: Client) -> AppResult<Json<Value>> {
+    me.require(Role::Admin)?;
+    Ok(Json(json!({ "ip": client.ip.to_string() })))
 }
