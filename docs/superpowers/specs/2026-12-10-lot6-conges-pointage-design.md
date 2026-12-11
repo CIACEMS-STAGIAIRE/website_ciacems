@@ -1,6 +1,6 @@
 # Lot 6 (partie 1) : congés et absences, pointage géolocalisé
 
-Statut : proposition, à valider par le directeur technique.
+Statut : validé par le directeur technique.
 La facturation et les devis (partie 2 du lot 6) feront l'objet d'une conception séparée.
 
 ## Pourquoi
@@ -41,7 +41,7 @@ Rôles existants : `admin` (le directeur technique), `direction` (le directeur g
 |-----------|------------------------------|-------------------------|
 | assistante, employé, stagiaire | admin **et** direction | le demandeur, admin, direction |
 | admin (DT) | direction seulement | le demandeur, direction |
-| direction (DG) | voir « Questions ouvertes » | voir « Questions ouvertes » |
+| direction (DG) | personne : le DG déclare ses congés, sans validation | le demandeur, admin (pour savoir qui décide en son absence) |
 
 - **L'accord d'un seul décideur suffit.** La première décision (accord ou refus) clôt la demande ; l'autre
   décideur voit qui a décidé et quand.
@@ -86,8 +86,8 @@ Les stagiaires n'acquièrent pas de congés payés : ils peuvent demander les tr
   signale à l'administrateur.
 - **Solde d'ouverture** : ce que chacun avait avant la mise en service est saisi une fois comme ajustement
   (« Solde au 1er janvier 2027 »). On évite ainsi d'acquérir des années de congés jamais tracés.
-- **Consommation** : jours de congé payé des demandes acceptées. Les jours comptés excluent les jours non
-  travaillés (voir « Questions ouvertes » pour le samedi) et les jours fériés.
+- **Consommation** : jours de congé payé des demandes acceptées. Seuls les jours du lundi au vendredi sont
+  comptés (une semaine de congé = 5 jours, décidé par le DT), hors jours fériés.
 - **Ajustements** : nombre de jours (positif ou négatif, au demi-jour), motif obligatoire, auteur, date.
   Exemples : ancienneté, report, correction.
 - **Solde = acquis + ajustements − consommés.** L'écran montre le détail des trois.
@@ -176,13 +176,10 @@ pointage de chez soi, pas une preuve. La trace (méthode, distance, IP) permet d
 - `public_holidays` : day (clé), label.
 - `attendance` : ajout de method_in/out, distance_in/out, accuracy_in/out, lat_in/lon_in/lat_out/lon_out.
 
-## Questions ouvertes (réponse du DT nécessaire)
+## Décisions du DT (11 décembre 2026)
 
-1. **Congés du DG** : qui les reçoit ? Proposition : le DG déclare ses congés sans validation, et le DT
-   les voit (pour savoir qui décide en son absence).
-2. **Samedi** : le Code du travail compte les congés en jours *ouvrables* (lundi à samedi). Si le cabinet
-   ne travaille pas le samedi, compte-t-on quand même le samedi dans un congé (une semaine = 6 jours), ou
-   seulement les jours travaillés (une semaine = 5 jours) ? Proposition : jours travaillés, lundi à vendredi.
+1. Les congés du DG sont déclarés sans validation ; le DT les voit et en est informé par email.
+2. Seuls les jours du lundi au vendredi comptent dans un congé.
 
 ## Laissé au développeur
 
