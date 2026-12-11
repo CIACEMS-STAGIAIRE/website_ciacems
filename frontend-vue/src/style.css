@@ -375,3 +375,7 @@
 .fdfp-domains li:before{content:'';position:absolute;left:2px;top:.45em;width:9px;height:5px;border-left:1.5px solid var(--gold);border-bottom:1.5px solid var(--gold);transform:rotate(-45deg)}
 @media(max-width:900px){.fdfp-section{grid-template-columns:1fr;gap:30px;padding:32px}}
 @media(max-width:600px){.fdfp-section{padding:24px 20px}}
+
+.nav-contact{white-space:nowrap}.nav-login{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:500;color:#c3c8cf;padding:11px 4px;white-space:nowrap}.nav-login:hover{color:#fff}
+@media(max-width:1500px){.nav-login{padding:11px}.nav-login span{display:none}}
+@media(max-width:900px){.nav-login{display:none}}

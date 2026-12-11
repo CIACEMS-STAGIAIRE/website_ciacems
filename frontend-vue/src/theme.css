@@ -21,7 +21,8 @@ html[data-theme="light"] .text-link:hover { color: #e8a800; }
 html[data-theme="light"] .button.outline { color: var(--text); border-color: var(--line); }
 html[data-theme="light"] .gold { background: #e8a800; color: #111318; }
 html[data-theme="light"] .site-header { background: rgba(244, 247, 251, 0.92); border-bottom-color: var(--line); }
-html[data-theme="light"] .desktop-nav a { color: #4a5a6c; }
+html[data-theme="light"] .desktop-nav a, html[data-theme="light"] .nav-login { color: #4a5a6c; }
+html[data-theme="light"] .nav-login:hover { color: var(--text); }
 html[data-theme="light"] .desktop-nav a.active, html[data-theme="light"] .desktop-nav a:hover { color: var(--text); }
 html[data-theme="light"] .nav-contact { border-color: rgba(40, 128, 192, 0.35); color: #8a5a00; background: rgba(232, 168, 0, 0.1); }
 html[data-theme="light"] .nav-contact:hover { background: rgba(232, 168, 0, 0.18); }
@@ -117,7 +118,8 @@ html[data-theme="light"] .site-footer .footer-main > div > a:hover { color: var(
   html:not([data-theme="dark"]) .button.outline { color: var(--text); border-color: var(--line); }
   html:not([data-theme="dark"]) .gold { background: #e8a800; color: #111318; }
   html:not([data-theme="dark"]) .site-header { background: rgba(244, 247, 251, 0.92); border-bottom-color: var(--line); }
-  html:not([data-theme="dark"]) .desktop-nav a { color: #4a5a6c; }
+  html:not([data-theme="dark"]) .desktop-nav a,   html:not([data-theme="dark"]) .nav-login { color: #4a5a6c; }
+  html:not([data-theme="dark"]) .nav-login:hover { color: var(--text); }
   html:not([data-theme="dark"]) .desktop-nav a.active,   html:not([data-theme="dark"]) .desktop-nav a:hover { color: var(--text); }
   html:not([data-theme="dark"]) .nav-contact { border-color: rgba(40, 128, 192, 0.35); color: #8a5a00; background: rgba(232, 168, 0, 0.1); }
   html:not([data-theme="dark"]) .nav-contact:hover { background: rgba(232, 168, 0, 0.18); }
