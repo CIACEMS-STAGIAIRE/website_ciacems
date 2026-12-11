@@ -5,6 +5,7 @@ pub mod attendance;
 pub mod clients;
 pub mod dashboard;
 pub mod documents;
+pub mod leaves;
 pub mod projects;
 pub mod reports;
 pub mod shortcuts;
