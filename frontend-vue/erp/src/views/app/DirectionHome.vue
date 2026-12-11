@@ -22,6 +22,8 @@ interface Dashboard {
   my_tasks: MyTask[]
   reports_pending: number
   documents_recent: number
+  leaves_to_decide: number
+  on_leave_today: number
 }
 interface Account {
   id: string
@@ -47,7 +49,7 @@ onMounted(async () => {
 
 const pending = computed(() => accounts.value.filter((a) => a.is_active && !a.has_password))
 const locked = computed(() => accounts.value.filter((a) => a.is_active && a.locked_until))
-const attention = computed(() => (dash.value?.tasks_overdue ?? 0) + (dash.value?.reports_pending ?? 0) + pending.value.length + locked.value.length)
+const attention = computed(() => (dash.value?.tasks_overdue ?? 0) + (dash.value?.reports_pending ?? 0) + (dash.value?.leaves_to_decide ?? 0) + pending.value.length + locked.value.length)
 
 const kpis = computed<{ icon: IconName; value: string; label: string; to: string; warn?: boolean }[]>(() => {
   const d = dash.value
@@ -81,6 +83,9 @@ const modules: { icon: IconName; name: string; text: string; to?: string }[] = [
         {{ today() }}
         <template v-if="dash"> · <strong>{{ attention }} élément(s)</strong> demandent votre attention</template>
       </p>
+      <RouterLink v-if="dash?.leaves_to_decide" to="/conges/demandes" class="leave-link">
+        <Icon name="calendar" :size="16" /> {{ dash.leaves_to_decide }} congé{{ dash.leaves_to_decide > 1 ? 's' : '' }} à traiter <Icon name="right" :size="14" />
+      </RouterLink>
     </header>
 
     <div class="ws-layout">
@@ -148,3 +153,8 @@ const modules: { icon: IconName; name: string; text: string; to?: string }[] = [
     </div>
   </section>
 </template>
+
+<style scoped>
+.leave-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 6px 12px; border-radius: 999px; background: #fdf1d4; color: #8a5a00; font-size: 14px; font-weight: 600; text-decoration: none; }
+.leave-link:hover { background: #fbe6b3; }
+</style>

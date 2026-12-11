@@ -117,3 +117,72 @@ export const signatureStatus: Record<string, [string, string]> = {
   refuse: ['Refusé', 'danger'],
   annule: ['Retiré', 'off'],
 }
+
+// ——— Congés ———
+
+export const leaveKind: Record<string, string> = {
+  conge_paye: 'Congé payé',
+  permission: 'Permission exceptionnelle',
+  maladie: 'Maladie',
+  sans_solde: 'Absence sans solde',
+}
+
+export const leaveStatus: Record<string, [string, string]> = {
+  en_attente: ['En attente', 'warn'],
+  acceptee: ['Acceptée', 'ok'],
+  refusee: ['Refusée', 'danger'],
+  annulee: ['Annulée', 'off'],
+  declaree: ['Déclarée', 'next'],
+}
+
+export const leaveEvent: Record<string, string> = {
+  demande: 'Demande envoyée',
+  acceptee: 'Acceptée',
+  refusee: 'Refusée',
+  annulee: 'Annulée',
+  declaree: 'Absence déclarée',
+}
+
+/** « 1 jour », « 2,5 jours », « ½ journée ». */
+export function fmtDays(days: number): string {
+  if (days === 0.5) return '½ journée'
+  const n = String(days).replace('.', ',')
+  return `${n} jour${Math.abs(days) > 1 ? 's' : ''}`
+}
+
+/** « du 7 déc. (après-midi) au 9 déc. 2026 (midi) », or « le 7 déc. 2026 ». */
+export function leavePeriod(r: { start_date: string; start_pm: boolean; end_date: string; end_am: boolean }): string {
+  const pm = r.start_pm ? ' (après-midi)' : ''
+  const am = r.end_am ? ' (matin)' : ''
+  if (r.start_date === r.end_date) {
+    const half = r.start_pm ? ' après-midi' : r.end_am ? ' matin' : ''
+    return `le ${fmtDate(r.start_date, true)}${half}`
+  }
+  return `du ${fmtDate(r.start_date)}${pm} au ${fmtDate(r.end_date, true)}${am}`
+}
+
+/** Same rule as the API: Monday to Friday, public holidays excluded, half days at the ends. */
+export function countLeaveDays(start: string, startPm: boolean, end: string, endAm: boolean, holidays: string[]): number {
+  if (!start || !end || end < start) return 0
+  const works = (iso: string) => {
+    const wd = new Date(`${iso}T12:00:00Z`).getUTCDay()
+    return wd !== 0 && wd !== 6 && !holidays.includes(iso)
+  }
+  let tenths = 0
+  for (let d = start; d <= end; d = addDays(d, 1)) if (works(d)) tenths += 10
+  if (tenths === 0) return 0
+  if (startPm && works(start)) tenths -= 5
+  if (endAm && works(end)) tenths -= 5
+  return Math.max(tenths, 0) / 10
+}
+
+/** Status key to show: a direction absence (accepted with no decider) reads « Déclarée ». */
+export function leaveStatusKey(r: { status: string; decided_by: string | null; user_role: string }): string {
+  return r.status === 'acceptee' && !r.decided_by && r.user_role === 'direction' ? 'declaree' : r.status
+}
+
+/** « Vendredi 25 décembre » (only the first letter capitalised). */
+export function longDay(iso: string, weekday: 'long' | 'short' = 'long'): string {
+  const s = new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday, day: 'numeric', month: 'long' })
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}

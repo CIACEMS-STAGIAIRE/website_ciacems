@@ -144,3 +144,50 @@ export interface SignatureEvent {
   sha256: string | null
   created_at: string
 }
+
+// ——— Lot 6 : congés ———
+
+export interface LeaveRequest {
+  id: string
+  user_id: string
+  user_name: string
+  user_role: string
+  kind: 'conge_paye' | 'permission' | 'maladie' | 'sans_solde'
+  start_date: string
+  start_pm: boolean
+  end_date: string
+  end_am: boolean
+  days: number
+  reason: string | null
+  status: 'en_attente' | 'acceptee' | 'refusee' | 'annulee'
+  decided_by: string | null
+  decided_by_name: string | null
+  decided_at: string | null
+  decision_comment: string | null
+  attachment_name: string | null
+  attachment_size: number | null
+  created_at: string
+  /** Jours au-delà du solde (congé payé en attente, vu par qui décide). */
+  over_balance?: number
+}
+
+export interface LeaveEvent {
+  action: 'demande' | 'acceptee' | 'refusee' | 'annulee' | 'declaree'
+  actor_name: string | null
+  comment: string | null
+  created_at: string
+}
+
+export interface LeaveBalance {
+  accrued: number
+  adjustments: number
+  taken: number
+  pending: number
+  balance: number
+  missing_start_date: boolean
+}
+
+export interface Holiday {
+  day: string
+  label: string
+}

@@ -16,7 +16,10 @@ function isActive(to: string): boolean {
   const [path, query] = to.split('?')
   if (query) return route.fullPath === to
   const filtered = groups.value.some((g) => g.items.some((it) => it.to?.includes('?') && it.to === route.fullPath))
-  return (route.path === path || route.path.startsWith(`${path}/`)) && !filtered
+  const matches = (p: string) => route.path === p || route.path.startsWith(`${p}/`)
+  // The most specific item wins: /conges/demandes lights « Demandes », not « Mes congés ».
+  const longer = groups.value.some((g) => g.items.some((it) => it.to && !it.to.includes('?') && it.to.length > path!.length && it.to.startsWith(path!) && matches(it.to)))
+  return matches(path!) && !filtered && !longer
 }
 const user = computed(() => currentUser.value!)
 const groups = computed(() => navFor(user.value.role))

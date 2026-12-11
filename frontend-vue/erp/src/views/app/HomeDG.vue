@@ -24,6 +24,8 @@ interface Dashboard {
   clients_active: number
   clients_with_projects: number
   to_sign: number
+  leaves_to_decide: number
+  on_leave_today: number
 }
 interface Shortcut {
   id: string
@@ -176,6 +178,9 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
           <template v-if="waiting"> · <strong>{{ waiting }} document{{ waiting > 1 ? 's' : '' }}</strong> {{ waiting > 1 ? 'attendent' : 'attend' }} votre signature</template>
           <template v-else-if="!loading"> · aucun document n’attend votre signature</template>
         </p>
+        <RouterLink v-if="dash?.leaves_to_decide" to="/conges/demandes" class="leave-link">
+          <Icon name="calendar" :size="16" /> {{ dash.leaves_to_decide }} congé{{ dash.leaves_to_decide > 1 ? 's' : '' }} à traiter <Icon name="right" :size="14" />
+        </RouterLink>
       </div>
       <div class="head-tools">
         <RouterLink to="/tableau-de-bord" class="btn dash-btn">Tableau de bord de l’entreprise <Icon name="right" :size="18" /></RouterLink>
@@ -349,6 +354,8 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
 .head h1 { font-size: clamp(28px, 3vw, 40px); font-weight: 700; letter-spacing: -.04em; line-height: 1.05; }
 .head p { color: var(--muted); font-size: 15px; margin-top: 8px; }
 .head p::first-letter { text-transform: uppercase; }
+.leave-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 12px; border-radius: 999px; background: #fdf1d4; color: #8a5a00; font-size: 14px; font-weight: 600; text-decoration: none; }
+.leave-link:hover { background: #fbe6b3; }
 .head p strong { color: var(--ink); font-weight: 650; }
 .btn.dash-btn, .btn.mobile-dash { display: inline-flex; align-items: center; gap: 10px; flex: none; text-decoration: none; }
 
