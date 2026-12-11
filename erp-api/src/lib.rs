@@ -23,7 +23,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{attendance, clients, dashboard, documents, projects, reports, shortcuts, signatures, staff, vault},
+    modules::{attendance, clients, dashboard, documents, leaves, projects, reports, shortcuts, signatures, staff, vault},
     state::AppState,
 };
 
@@ -110,7 +110,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/signatures/{id}/refuse", post(signatures::refuse))
         .route("/signatures/{id}/cancel", post(signatures::cancel))
         .route("/signatures/{id}/file", get(signatures::file))
-        .route("/signatures/{id}/signed", get(signatures::signed_file));
+        .route("/signatures/{id}/signed", get(signatures::signed_file))
+        .route("/leaves", get(leaves::requests::list).post(leaves::requests::create))
+        .route("/leaves/{id}", get(leaves::requests::get))
+        .route("/leaves/{id}/accept", post(leaves::requests::accept))
+        .route("/leaves/{id}/refuse", post(leaves::requests::refuse))
+        .route("/leaves/{id}/cancel", post(leaves::requests::cancel))
+        .route(
+            "/leaves/{id}/attachment",
+            get(leaves::requests::attachment)
+                .post(leaves::requests::upload_attachment)
+                .layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
+        );
 
     Router::new()
         .nest("/api", api)

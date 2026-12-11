@@ -30,7 +30,7 @@ server {
 
   # Dépôt de documents : seul point d'entrée qui accepte un gros corps (DOCUMENT_MAX_MB = 25 côté API).
   # Même chose pour le parapheur (PDF à signer, nouvelle version) et les fichiers du coffre-fort.
-  location ~ ^/api/(signatures|signatures/[0-9a-fA-F-]+/version|vault/items/[0-9a-fA-F-]+/files)$ {
+  location ~ ^/api/(signatures|signatures/[0-9a-fA-F-]+/version|vault/items/[0-9a-fA-F-]+/files|leaves/[0-9a-fA-F-]+/attachment)$ {
     client_max_body_size 30m;
     proxy_pass ${ERP_API_UPSTREAM};
     proxy_http_version 1.1;

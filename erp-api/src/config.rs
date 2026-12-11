@@ -108,6 +108,11 @@ pub struct Config {
     /// Office location (OFFICE_LAT / OFFICE_LON). When set, a check-in away from the office
     /// network must come with a position within the radius.
     pub office_geo: Option<crate::geo::OfficeGeo>,
+    /// Go-live date of the leave module (LEAVE_START_DATE, YYYY-MM-DD): paid leave is earned
+    /// from the later of this date and the start date. Unset: nothing is earned.
+    pub leave_start_date: Option<time::Date>,
+    /// Tests only: the date used as "today" (Abidjan). Always None outside tests.
+    pub today_override: Option<time::Date>,
     /// Start of the working day (Abidjan time, HH:MM). Later arrivals count as late.
     pub workday_start: String,
     /// Folder where uploaded documents are stored (a persistent volume in production).
@@ -204,6 +209,14 @@ impl Config {
                 (None, None) => None,
                 _ => bail!("OFFICE_LAT and OFFICE_LON go together"),
             },
+            leave_start_date: match var("LEAVE_START_DATE") {
+                Some(v) => Some(
+                    time::Date::parse(&v, time::macros::format_description!("[year]-[month]-[day]"))
+                        .map_err(|_| anyhow::anyhow!("LEAVE_START_DATE must look like 2027-01-01"))?,
+                ),
+                None => None,
+            },
+            today_override: None,
             workday_start: {
                 let v = var("WORKDAY_START").unwrap_or_else(|| "08:30".into());
                 let ok = v.len() == 5 && v.as_bytes()[2] == b':' && v[..2].parse::<u8>().is_ok_and(|h| h < 24) && v[3..].parse::<u8>().is_ok_and(|m| m < 60);
@@ -269,6 +282,8 @@ impl Config {
             limits: AuthLimits::default(),
             office_ips: Vec::new(),
             office_geo: None,
+            leave_start_date: None,
+            today_override: None,
             workday_start: "08:30".into(),
             documents_dir: std::env::temp_dir().join(format!("erp-docs-{}", uuid::Uuid::new_v4())),
             document_max_bytes: 1024 * 1024,

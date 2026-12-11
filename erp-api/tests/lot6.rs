@@ -135,3 +135,238 @@ async fn my_ip_admin_only(pool: PgPool) {
     let r = app.call("GET", "/api/attendance/my-ip", None, &a, "10.6.0.77").await;
     assert_eq!(r.body["ip"], "10.6.0.77");
 }
+
+// ---------------------------------------------------------------------------
+// Leave requests
+// ---------------------------------------------------------------------------
+
+use serde_json::Value;
+use time::macros::date;
+
+const IP: &str = "10.6.0.9";
+
+/// Leave tests run on a fixed "today": 15 February 2027, module live since 1 January 2027.
+fn leave_cfg(c: &mut Config) {
+    c.leave_start_date = Some(date!(2027 - 01 - 01));
+    c.today_override = Some(date!(2027 - 02 - 15));
+}
+
+struct Team {
+    dt: String,
+    dg: String,
+    awa: String,
+    assistante: String,
+}
+
+/// DT (admin), DG (direction), an employee and the assistant, all signed in.
+async fn team(app: &App) -> Team {
+    Team {
+        dt: employee(app, "dt@ciacems.net", Role::Admin, IP).await,
+        dg: employee(app, "dg@ciacems.net", Role::Direction, IP).await,
+        awa: employee(app, "awa@ciacems.net", Role::Employe, IP).await,
+        assistante: employee(app, "mireille@ciacems.net", Role::Assistante, IP).await,
+    }
+}
+
+fn leave(kind: &str, start: &str, end: &str) -> Value {
+    json!({"kind": kind, "start_date": start, "start_pm": false, "end_date": end, "end_am": false, "reason": "Raison"})
+}
+
+async fn ask(app: &App, s: &str, body: Value) -> String {
+    let r = app.call("POST", "/api/leaves", Some(body), s, IP).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    r.body["request"]["id"].as_str().unwrap().to_owned()
+}
+
+async fn user_id(pool: &PgPool, email: &str) -> String {
+    let (id,): (uuid::Uuid,) = sqlx::query_as("SELECT id FROM users WHERE email = $1").bind(email).fetch_one(pool).await.unwrap();
+    id.to_string()
+}
+
+#[sqlx::test]
+async fn employee_request_reaches_both_deciders(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let (dt0, dg0, as0) = (app.emails_to("dt@ciacems.net"), app.emails_to("dg@ciacems.net"), app.emails_to("mireille@ciacems.net"));
+    let r = app.call("POST", "/api/leaves", Some(leave("permission", "2027-03-01", "2027-03-02")), &t.awa, IP).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["request"]["days"], 2.0);
+    assert_eq!(r.body["request"]["status"], "en_attente");
+    assert_eq!(app.emails_to("dt@ciacems.net"), dt0 + 1);
+    assert_eq!(app.emails_to("dg@ciacems.net"), dg0 + 1);
+    assert_eq!(app.emails_to("mireille@ciacems.net"), as0);
+    assert!(app.last_email_to("dg@ciacems.net").subject.contains("Demande de congé"));
+    let _ = t.assistante;
+}
+
+#[sqlx::test]
+async fn admin_request_visible_to_direction_only(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let other_admin = employee(&app, "admin2@ciacems.net", Role::Admin, IP).await;
+    let dt0 = app.emails_to("admin2@ciacems.net");
+    let id = ask(&app, &t.dt, leave("conge_paye", "2027-03-01", "2027-03-05")).await;
+    assert_eq!(app.emails_to("admin2@ciacems.net"), dt0, "another admin is not told");
+    let path = format!("/api/leaves/{id}");
+    for s in [&t.assistante, &t.awa, &other_admin] {
+        assert_eq!(app.call("GET", &path, None, s, IP).await.status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(app.call("GET", &path, None, &t.dg, IP).await.status, StatusCode::OK);
+    assert_eq!(app.call("GET", &path, None, &t.dt, IP).await.status, StatusCode::OK);
+    let todo = app.call("GET", "/api/leaves?vue=a_traiter", None, &t.dg, IP).await;
+    assert!(todo.body["requests"].as_array().unwrap().iter().any(|r| r["id"] == id.as_str()));
+    let all = app.call("GET", "/api/leaves?vue=toutes", None, &other_admin, IP).await;
+    assert!(all.body["requests"].as_array().unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn direction_leave_is_declared(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let dt0 = app.emails_to("dt@ciacems.net");
+    let r = app.call("POST", "/api/leaves", Some(leave("conge_paye", "2027-03-01", "2027-03-01")), &t.dg, IP).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["request"]["status"], "acceptee");
+    assert_eq!(app.emails_to("dt@ciacems.net"), dt0 + 1);
+    let id = r.body["request"]["id"].as_str().unwrap();
+    assert_eq!(app.call("GET", &format!("/api/leaves/{id}"), None, &t.dt, IP).await.status, StatusCode::OK);
+    assert_eq!(app.call("GET", &format!("/api/leaves/{id}"), None, &t.assistante, IP).await.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn one_decision_closes(pool: PgPool) {
+    let app = App::new(pool.clone(), leave_cfg);
+    let t = team(&app).await;
+    let id = ask(&app, &t.awa, leave("permission", "2027-03-01", "2027-03-01")).await;
+    let awa0 = app.emails_to("awa@ciacems.net");
+    let dt0 = app.emails_to("dt@ciacems.net");
+    let r = app.call("POST", &format!("/api/leaves/{id}/accept"), Some(json!({})), &t.dg, IP).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(app.emails_to("awa@ciacems.net"), awa0 + 1);
+    assert_eq!(app.emails_to("dt@ciacems.net"), dt0 + 1, "the other decider is told");
+    let r = app.call("GET", &format!("/api/leaves/{id}"), None, &t.dt, IP).await;
+    assert_eq!(r.body["request"]["status"], "acceptee");
+    assert_eq!(r.body["request"]["decided_by"], user_id(&pool, "dg@ciacems.net").await.as_str());
+    let actions: Vec<_> = r.body["events"].as_array().unwrap().iter().map(|e| e["action"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(actions, ["demande", "acceptee"]);
+}
+
+#[sqlx::test]
+async fn second_decision_conflicts(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let id = ask(&app, &t.awa, leave("permission", "2027-03-01", "2027-03-01")).await;
+    assert_eq!(app.call("POST", &format!("/api/leaves/{id}/accept"), Some(json!({})), &t.dg, IP).await.status, StatusCode::OK);
+    let r = app.call("POST", &format!("/api/leaves/{id}/refuse"), Some(json!({"comment": "Non"})), &t.dt, IP).await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    assert_eq!(r.body["error"], "Cette demande a déjà été traitée.");
+}
+
+#[sqlx::test]
+async fn cannot_decide_own(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let id = ask(&app, &t.dt, leave("permission", "2027-03-01", "2027-03-01")).await;
+    assert_eq!(app.call("POST", &format!("/api/leaves/{id}/accept"), Some(json!({})), &t.dt, IP).await.status, StatusCode::FORBIDDEN);
+    // An employee cannot decide at all.
+    let id = ask(&app, &t.awa, leave("permission", "2027-03-08", "2027-03-08")).await;
+    assert_eq!(app.call("POST", &format!("/api/leaves/{id}/accept"), Some(json!({})), &t.assistante, IP).await.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn refuse_requires_comment(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let id = ask(&app, &t.awa, leave("permission", "2027-03-01", "2027-03-01")).await;
+    let r = app.call("POST", &format!("/api/leaves/{id}/refuse"), Some(json!({"comment": "  "})), &t.dg, IP).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = app.call("POST", &format!("/api/leaves/{id}/refuse"), Some(json!({"comment": "Période chargée"})), &t.dg, IP).await;
+    assert_eq!(r.status, StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn request_validation(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let mut no_reason = leave("permission", "2027-03-01", "2027-03-01");
+    no_reason["reason"] = json!("");
+    assert_eq!(app.call("POST", "/api/leaves", Some(no_reason), &t.awa, IP).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = app.call("POST", "/api/leaves", Some(leave("conge_paye", "2027-03-06", "2027-03-07")), &t.awa, IP).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(r.body["error"], "Aucun jour ouvré dans cette période.");
+    let r = app.call("POST", "/api/leaves", Some(leave("vacances", "2027-03-01", "2027-03-01")), &t.awa, IP).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = app.call("POST", "/api/leaves", Some(leave("conge_paye", "2027-03-05", "2027-03-01")), &t.awa, IP).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test]
+async fn overlapping_request_conflicts(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    ask(&app, &t.awa, leave("permission", "2027-03-01", "2027-03-02")).await;
+    let r = app.call("POST", "/api/leaves", Some(leave("maladie", "2027-03-02", "2027-03-03")), &t.awa, IP).await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    // Another person on the same days is fine.
+    ask(&app, &t.assistante, leave("permission", "2027-03-01", "2027-03-02")).await;
+}
+
+#[sqlx::test]
+async fn trainee_paid_leave_refused(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let s = employee(&app, "stagiaire@ciacems.net", Role::Stagiaire, IP).await;
+    let r = app.call("POST", "/api/leaves", Some(leave("conge_paye", "2027-03-01", "2027-03-01")), &s, IP).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(r.body["error"], "Les stagiaires n'acquièrent pas de congés payés : choisissez un autre type.");
+    ask(&app, &s, leave("maladie", "2027-03-01", "2027-03-01")).await;
+}
+
+#[sqlx::test]
+async fn cancel_rules(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let pending = ask(&app, &t.awa, leave("permission", "2027-03-01", "2027-03-01")).await;
+    assert_eq!(app.call("POST", &format!("/api/leaves/{pending}/cancel"), None, &t.awa, IP).await.status, StatusCode::OK);
+    // Accepted and already started (today = 15 February 2027): too late.
+    let past = ask(&app, &t.awa, leave("maladie", "2027-02-10", "2027-02-11")).await;
+    app.call("POST", &format!("/api/leaves/{past}/accept"), Some(json!({})), &t.dg, IP).await;
+    assert_eq!(app.call("POST", &format!("/api/leaves/{past}/cancel"), None, &t.awa, IP).await.status, StatusCode::CONFLICT);
+    // Accepted, in the future: allowed, and the deciders are told.
+    let future = ask(&app, &t.awa, leave("permission", "2027-04-05", "2027-04-05")).await;
+    app.call("POST", &format!("/api/leaves/{future}/accept"), Some(json!({})), &t.dt, IP).await;
+    let dg0 = app.emails_to("dg@ciacems.net");
+    assert_eq!(app.call("POST", &format!("/api/leaves/{future}/cancel"), None, &t.awa, IP).await.status, StatusCode::OK);
+    assert_eq!(app.emails_to("dg@ciacems.net"), dg0 + 1);
+    // Only the requester cancels.
+    let other = ask(&app, &t.awa, leave("permission", "2027-04-12", "2027-04-12")).await;
+    assert_eq!(app.call("POST", &format!("/api/leaves/{other}/cancel"), None, &t.dg, IP).await.status, StatusCode::FORBIDDEN);
+}
+
+fn multipart_file(name: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    let boundary = "----erp-test-boundary";
+    let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+#[sqlx::test]
+async fn attachment_same_visibility(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let id = ask(&app, &t.awa, leave("maladie", "2027-03-01", "2027-03-02")).await;
+    let pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
+    let (ct, body) = multipart_file("certificat.pdf", pdf);
+    let path = format!("/api/leaves/{id}/attachment");
+    let (status, _, _) = app.raw("POST", &path, Some(&ct), body, &t.awa).await;
+    assert_eq!(status, StatusCode::OK);
+    let (ct2, exe) = multipart_file("virus.exe", b"MZ\x90\x00");
+    assert_eq!(app.raw("POST", &path, Some(&ct2), exe, &t.awa).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(app.raw("GET", &path, None, vec![], &t.assistante).await.0, StatusCode::NOT_FOUND);
+    let (status, headers, bytes) = app.raw("GET", &path, None, vec![], &t.dg).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, pdf);
+    assert!(headers["content-disposition"].to_str().unwrap().starts_with("attachment"));
+    let r = app.call("GET", &format!("/api/leaves/{id}"), None, &t.awa, IP).await;
+    assert_eq!(r.body["request"]["attachment_name"], "certificat.pdf");
+}
