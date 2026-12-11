@@ -1,0 +1,60 @@
+//! Public holidays: listed for everyone, managed by the administrator.
+
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::StatusCode,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use time::Date;
+
+use crate::{
+    auth::CurrentUser,
+    error::{AppError, AppResult},
+    modules::req_text,
+    state::AppState,
+    users::Role,
+};
+
+#[derive(Deserialize)]
+pub struct YearQuery {
+    pub year: Option<i32>,
+}
+
+pub async fn list(State(state): State<AppState>, _me: CurrentUser, Query(q): Query<YearQuery>) -> AppResult<Json<Value>> {
+    let year = q.year.unwrap_or_else(|| super::today(&state.config).year());
+    let rows: Vec<(Date, String)> =
+        sqlx::query_as("SELECT day, label FROM public_holidays WHERE extract(year FROM day) = $1 ORDER BY day").bind(year).fetch_all(&state.pool).await?;
+    let list: Vec<Value> = rows.into_iter().map(|(day, label)| json!({ "day": day.to_string(), "label": label })).collect();
+    Ok(Json(json!({ "holidays": list })))
+}
+
+#[derive(Deserialize)]
+pub struct NewHoliday {
+    pub day: Date,
+    pub label: String,
+}
+
+pub async fn create(State(state): State<AppState>, me: CurrentUser, Json(b): Json<NewHoliday>) -> AppResult<StatusCode> {
+    me.require(Role::Admin)?;
+    let label = req_text(b.label, 100, "Le nom du jour férié")?;
+    let done = sqlx::query("INSERT INTO public_holidays (day, label) VALUES ($1, $2) ON CONFLICT (day) DO NOTHING")
+        .bind(b.day)
+        .bind(&label)
+        .execute(&state.pool)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::Conflict("Ce jour est déjà férié.".into()));
+    }
+    Ok(StatusCode::CREATED)
+}
+
+pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(day): Path<Date>) -> AppResult<StatusCode> {
+    me.require(Role::Admin)?;
+    let done = sqlx::query("DELETE FROM public_holidays WHERE day = $1").bind(day).execute(&state.pool).await?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -2,6 +2,7 @@
 
 pub mod balances;
 pub mod days;
+pub mod holidays;
 pub mod requests;
 pub mod rules;
 

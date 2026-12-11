@@ -370,3 +370,117 @@ async fn attachment_same_visibility(pool: PgPool) {
     let r = app.call("GET", &format!("/api/leaves/{id}"), None, &t.awa, IP).await;
     assert_eq!(r.body["request"]["attachment_name"], "certificat.pdf");
 }
+
+// ---------------------------------------------------------------------------
+// Balances, adjustments, public holidays
+// ---------------------------------------------------------------------------
+
+async fn set_start(pool: &PgPool, email: &str, day: &str) {
+    sqlx::query("UPDATE users SET start_date = $2::date WHERE email = $1").bind(email).bind(day).execute(pool).await.unwrap();
+}
+
+async fn adjust(app: &App, s: &str, user: &str, days: f64) -> StatusCode {
+    app.call("POST", "/api/leaves/adjustments", Some(json!({"user_id": user, "days": days, "reason": "Solde au 1er janvier 2027"})), s, IP).await.status
+}
+
+#[sqlx::test]
+async fn balance_accrual_and_taken(pool: PgPool) {
+    let app = App::new(pool.clone(), leave_cfg);
+    let t = team(&app).await;
+    set_start(&pool, "awa@ciacems.net", "2020-06-01").await;
+    // Live since 1 January 2027, today 15 February: one full month.
+    let b = app.call("GET", "/api/leaves/balance", None, &t.awa, IP).await;
+    assert_eq!(b.body["accrued"], 2.2);
+    assert_eq!(b.body["missing_start_date"], false);
+    let awa = user_id(&pool, "awa@ciacems.net").await;
+    assert_eq!(adjust(&app, &t.dt, &awa, 5.0).await, StatusCode::CREATED);
+    let id = ask(&app, &t.awa, leave("conge_paye", "2027-03-01", "2027-03-02")).await;
+    let b = app.call("GET", "/api/leaves/balance", None, &t.awa, IP).await;
+    assert_eq!(b.body["pending"], 2.0);
+    assert_eq!(b.body["balance"], 7.2);
+    app.call("POST", &format!("/api/leaves/{id}/accept"), Some(json!({})), &t.dg, IP).await;
+    let b = app.call("GET", "/api/leaves/balance", None, &t.awa, IP).await;
+    assert_eq!(b.body["taken"], 2.0);
+    assert_eq!(b.body["adjustments"], 5.0);
+    assert_eq!(b.body["balance"], 5.2);
+}
+
+#[sqlx::test]
+async fn balance_without_start_date(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let b = app.call("GET", "/api/leaves/balance", None, &t.awa, IP).await;
+    assert_eq!(b.status, StatusCode::OK);
+    assert_eq!(b.body["accrued"], 0.0);
+    assert_eq!(b.body["missing_start_date"], true);
+}
+
+#[sqlx::test]
+async fn adjustment_rules(pool: PgPool) {
+    let app = App::new(pool.clone(), leave_cfg);
+    let t = team(&app).await;
+    let (dt, dg, awa) = (user_id(&pool, "dt@ciacems.net").await, user_id(&pool, "dg@ciacems.net").await, user_id(&pool, "awa@ciacems.net").await);
+    assert_eq!(adjust(&app, &t.dt, &dt, 3.0).await, StatusCode::FORBIDDEN, "not for oneself");
+    assert_eq!(adjust(&app, &t.awa, &awa, 3.0).await, StatusCode::FORBIDDEN);
+    assert_eq!(adjust(&app, &t.assistante, &awa, 3.0).await, StatusCode::FORBIDDEN);
+    assert_eq!(adjust(&app, &t.dg, &dt, 3.0).await, StatusCode::CREATED, "the DG sets the CTO's balance");
+    assert_eq!(adjust(&app, &t.dt, &dg, 3.0).await, StatusCode::CREATED, "the CTO sets the DG's balance");
+    for bad in [1.3, 0.0, 61.0] {
+        assert_eq!(adjust(&app, &t.dg, &awa, bad).await, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+    assert_eq!(adjust(&app, &t.dg, &awa, -1.5).await, StatusCode::CREATED);
+    let list = app.call("GET", &format!("/api/leaves/adjustments?user_id={awa}"), None, &t.dt, IP).await;
+    assert_eq!(list.body["adjustments"].as_array().unwrap().len(), 1);
+    assert_eq!(list.body["adjustments"][0]["days"], -1.5);
+    let hidden = app.call("GET", &format!("/api/leaves/adjustments?user_id={awa}"), None, &t.assistante, IP).await;
+    assert_eq!(hidden.status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test]
+async fn balances_list_follows_visibility(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let other_admin = employee(&app, "admin2@ciacems.net", Role::Admin, IP).await;
+    employee(&app, "stagiaire@ciacems.net", Role::Stagiaire, IP).await;
+    let emails = |r: &common::Res| -> Vec<String> { r.body["balances"].as_array().unwrap().iter().map(|b| b["email"].as_str().unwrap().to_owned()).collect() };
+    let dg = app.call("GET", "/api/leaves/balances", None, &t.dg, IP).await;
+    let dg = emails(&dg);
+    assert!(dg.contains(&"dt@ciacems.net".to_owned()) && dg.contains(&"awa@ciacems.net".to_owned()));
+    assert!(!dg.contains(&"stagiaire@ciacems.net".to_owned()));
+    let admin2 = app.call("GET", "/api/leaves/balances", None, &other_admin, IP).await;
+    let admin2 = emails(&admin2);
+    assert!(!admin2.contains(&"dt@ciacems.net".to_owned()), "an admin does not see another admin's balance");
+    assert!(admin2.contains(&"dg@ciacems.net".to_owned()));
+    assert_eq!(app.call("GET", "/api/leaves/balances", None, &t.awa, IP).await.status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test]
+async fn holidays_admin_only(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let list = app.call("GET", "/api/holidays?year=2027", None, &t.awa, IP).await;
+    assert_eq!(list.body["holidays"].as_array().unwrap().len(), 10);
+    let tabaski = json!({"day": "2027-03-03", "label": "Aïd el-Fitr"});
+    assert_eq!(app.call("POST", "/api/holidays", Some(tabaski.clone()), &t.awa, IP).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(app.call("POST", "/api/holidays", Some(tabaski.clone()), &t.dg, IP).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(app.call("POST", "/api/holidays", Some(tabaski.clone()), &t.dt, IP).await.status, StatusCode::CREATED);
+    assert_eq!(app.call("POST", "/api/holidays", Some(tabaski), &t.dt, IP).await.status, StatusCode::CONFLICT);
+    // Mon 1 → Fri 5 March 2027 with the new holiday on Wednesday: 4 days.
+    let r = app.call("POST", "/api/leaves", Some(leave("sans_solde", "2027-03-01", "2027-03-05")), &t.awa, IP).await;
+    assert_eq!(r.body["request"]["days"], 4.0);
+    assert_eq!(app.call("DELETE", "/api/holidays/2027-03-03", None, &t.dt, IP).await.status, StatusCode::NO_CONTENT);
+    let list = app.call("GET", "/api/holidays?year=2027", None, &t.awa, IP).await;
+    assert_eq!(list.body["holidays"].as_array().unwrap().len(), 10);
+}
+
+#[sqlx::test]
+async fn over_balance_flag(pool: PgPool) {
+    let app = App::new(pool.clone(), leave_cfg);
+    let t = team(&app).await;
+    set_start(&pool, "awa@ciacems.net", "2020-06-01").await;
+    let id = ask(&app, &t.awa, leave("conge_paye", "2027-03-01", "2027-03-05")).await;
+    let r = app.call("GET", &format!("/api/leaves/{id}"), None, &t.dg, IP).await;
+    assert_eq!(r.body["request"]["over_balance"], 2.8);
+    let r = app.call("GET", &format!("/api/leaves/{id}"), None, &t.awa, IP).await;
+    assert!(r.body["request"].get("over_balance").is_none());
+}
