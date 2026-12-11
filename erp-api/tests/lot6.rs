@@ -484,3 +484,74 @@ async fn over_balance_flag(pool: PgPool) {
     let r = app.call("GET", &format!("/api/leaves/{id}"), None, &t.awa, IP).await;
     assert!(r.body["request"].get("over_balance").is_none());
 }
+
+// ---------------------------------------------------------------------------
+// Leave in attendance, dashboard and calendar
+// ---------------------------------------------------------------------------
+
+async fn accepted(app: &App, who: &str, decider: &str, body: Value) -> String {
+    let id = ask(app, who, body).await;
+    let r = app.call("POST", &format!("/api/leaves/{id}/accept"), Some(json!({})), decider, IP).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    id
+}
+
+fn row_of<'a>(day: &'a common::Res, email_name: &str) -> &'a Value {
+    day.body["rows"].as_array().unwrap().iter().find(|r| r["user_id"] == email_name).expect("row")
+}
+
+#[sqlx::test]
+async fn attendance_shows_leave(pool: PgPool) {
+    let app = App::new(pool.clone(), leave_cfg);
+    let t = team(&app).await;
+    accepted(&app, &t.awa, &t.dg, leave("permission", "2027-03-01", "2027-03-02")).await;
+    accepted(&app, &t.dt, &t.dg, leave("conge_paye", "2027-03-01", "2027-03-01")).await;
+    let (awa, dt) = (user_id(&pool, "awa@ciacems.net").await, user_id(&pool, "dt@ciacems.net").await);
+    let dg_view = app.call("GET", "/api/attendance?day=2027-03-01", None, &t.dg, IP).await;
+    assert_eq!(row_of(&dg_view, &awa)["leave_kind"], "permission");
+    assert_eq!(row_of(&dg_view, &dt)["leave_kind"], "conge_paye");
+    let as_view = app.call("GET", "/api/attendance?day=2027-03-01", None, &t.assistante, IP).await;
+    assert!(row_of(&as_view, &dt)["leave_kind"].is_null(), "the CTO's leave stays hidden from the assistant");
+    assert!(row_of(&as_view, &awa)["leave_kind"].is_null(), "the assistant does not see an employee's leave either");
+    let other_day = app.call("GET", "/api/attendance?day=2027-03-03", None, &t.dg, IP).await;
+    assert!(row_of(&other_day, &awa)["leave_kind"].is_null());
+}
+
+#[sqlx::test]
+async fn dashboard_counts_to_decide(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    ask(&app, &t.awa, leave("permission", "2027-03-01", "2027-03-01")).await;
+    ask(&app, &t.dt, leave("permission", "2027-03-08", "2027-03-08")).await;
+    // Today is 15 February 2027: the assistant is on accepted leave.
+    accepted(&app, &t.assistante, &t.dt, leave("maladie", "2027-02-15", "2027-02-16")).await;
+    let dg = app.call("GET", "/api/dashboard", None, &t.dg, IP).await;
+    assert_eq!(dg.body["leaves_to_decide"], 2);
+    assert_eq!(dg.body["on_leave_today"], 1);
+    let dt = app.call("GET", "/api/dashboard", None, &t.dt, IP).await;
+    assert_eq!(dt.body["leaves_to_decide"], 1);
+}
+
+#[sqlx::test]
+async fn calendar_follows_visibility(pool: PgPool) {
+    let app = App::new(pool, leave_cfg);
+    let t = team(&app).await;
+    let other_admin = employee(&app, "admin2@ciacems.net", Role::Admin, IP).await;
+    accepted(&app, &t.dt, &t.dg, leave("conge_paye", "2027-03-01", "2027-03-02")).await;
+    ask(&app, &t.awa, leave("permission", "2027-03-30", "2027-04-02")).await;
+    ask(&app, &t.awa, leave("permission", "2027-05-03", "2027-05-03")).await;
+    let names = |r: &common::Res| -> Vec<String> {
+        r.body["people"].as_array().unwrap().iter().map(|p| p["user_name"].as_str().unwrap().to_owned() + "|" + p["role"].as_str().unwrap()).collect()
+    };
+    let dg = app.call("GET", "/api/leaves/calendar?month=2027-03", None, &t.dg, IP).await;
+    assert_eq!(dg.status, StatusCode::OK, "{:?}", dg.body);
+    let dg_names = names(&dg);
+    assert!(dg_names.iter().any(|n| n.ends_with("|admin")), "the DG sees the CTO's leave");
+    assert!(dg_names.iter().any(|n| n.ends_with("|employe")), "a request overlapping the month is listed");
+    let items: usize = dg.body["people"].as_array().unwrap().iter().map(|p| p["items"].as_array().unwrap().len()).sum();
+    assert_eq!(items, 2, "May is not in March");
+    let a2 = app.call("GET", "/api/leaves/calendar?month=2027-03", None, &other_admin, IP).await;
+    assert!(!names(&a2).iter().any(|n| n.ends_with("|admin")));
+    assert_eq!(app.call("GET", "/api/leaves/calendar?month=2027-03", None, &t.awa, IP).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(app.call("GET", "/api/leaves/calendar?month=mars", None, &t.dg, IP).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+}

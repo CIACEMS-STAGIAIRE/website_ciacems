@@ -113,6 +113,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/signatures/{id}/signed", get(signatures::signed_file))
         .route("/leaves", get(leaves::requests::list).post(leaves::requests::create))
         .route("/leaves/balance", get(leaves::balances::mine))
+        .route("/leaves/calendar", get(leaves::requests::calendar))
         .route("/leaves/balances", get(leaves::balances::all))
         .route("/leaves/adjustments", get(leaves::balances::adjustments).post(leaves::balances::adjust))
         .route("/holidays", get(leaves::holidays::list).post(leaves::holidays::create))

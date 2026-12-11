@@ -520,3 +520,50 @@ pub async fn attachment(State(state): State<AppState>, me: CurrentUser, Path(id)
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     Ok(res)
 }
+
+// ---------------------------------------------------------------------------
+// Team calendar (deciders): accepted and pending requests overlapping a month
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct MonthQuery {
+    pub month: Option<String>,
+}
+
+pub async fn calendar(State(state): State<AppState>, me: CurrentUser, Query(q): Query<MonthQuery>) -> AppResult<Json<Value>> {
+    if !rules::is_decider(&me) {
+        return Err(AppError::Forbidden);
+    }
+    let first = match q.month.as_deref() {
+        Some(m) => Date::parse(&format!("{m}-01"), time::macros::format_description!("[year]-[month]-[day]"))
+            .map_err(|_| bad("Mois invalide (AAAA-MM)."))?,
+        None => today(&state.config).replace_day(1).map_err(|e| AppError::Internal(e.into()))?,
+    };
+    let last = first.replace_day(first.month().length(first.year())).map_err(|e| AppError::Internal(e.into()))?;
+    let rows: Vec<Row> = sqlx::query_as(row_select!(
+        "WHERE r.status IN ('en_attente', 'acceptee') AND r.start_date <= $2 AND r.end_date >= $1 ORDER BY lower(u.full_name), r.start_date"
+    ))
+    .bind(first)
+    .bind(last)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut people: Vec<Value> = Vec::new();
+    for r in rows.into_iter().filter(|r| rules::can_see(&me, r.user_id, r.role())) {
+        let item = json!({ "id": r.id, "kind": r.kind, "status": r.status, "start_date": r.start_date.to_string(),
+                           "start_pm": r.start_pm, "end_date": r.end_date.to_string(), "end_am": r.end_am,
+                           "days": in_days(r.days_tenths) });
+        match people.iter_mut().find(|p| p["user_id"] == json!(r.user_id)) {
+            Some(p) => p["items"].as_array_mut().expect("items").push(item),
+            None => people.push(json!({ "user_id": r.user_id, "user_name": r.user_name, "role": r.user_role, "items": [item] })),
+        }
+    }
+    let holidays: Vec<Value> = sqlx::query_as::<_, (Date, String)>("SELECT day, label FROM public_holidays WHERE day BETWEEN $1 AND $2 ORDER BY day")
+        .bind(first)
+        .bind(last)
+        .fetch_all(&state.pool)
+        .await?
+        .into_iter()
+        .map(|(d, l)| json!({ "day": d.to_string(), "label": l }))
+        .collect();
+    Ok(Json(json!({ "month": format!("{}-{:02}", first.year(), first.month() as u8), "people": people, "holidays": holidays })))
+}

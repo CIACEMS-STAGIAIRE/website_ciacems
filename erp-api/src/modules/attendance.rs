@@ -189,16 +189,21 @@ pub struct DayRow {
     pub method_in: Option<String>,
     pub distance_in: Option<f64>,
     pub accuracy_in: Option<f64>,
+    /// Kind of accepted leave covering the day, if the viewer may see it.
+    pub leave_kind: Option<String>,
 }
 
 /// Everyone's attendance for a day (direction and assistant).
 pub async fn day(State(state): State<AppState>, me: CurrentUser, Query(q): Query<DayQuery>) -> AppResult<Json<Value>> {
     require_roles(&me, &[Role::Admin, Role::Direction, Role::Assistante])?;
-    let rows: Vec<DayRow> = sqlx::query_as(
+    let mut rows: Vec<DayRow> = sqlx::query_as(
         "SELECT u.id AS user_id, u.full_name, u.role, u.job_title, a.check_in, a.check_out,
                 ((a.check_in AT TIME ZONE 'Africa/Abidjan')::time > $2::time) AS late,
                 (extract(epoch FROM a.check_out - a.check_in) / 60)::bigint AS minutes,
-                a.method_in, a.distance_in, a.accuracy_in
+                a.method_in, a.distance_in, a.accuracy_in,
+                (SELECT l.kind FROM leave_requests l WHERE l.user_id = u.id AND l.status = 'acceptee'
+                   AND coalesce($1, (now() AT TIME ZONE 'Africa/Abidjan')::date) BETWEEN l.start_date AND l.end_date
+                 LIMIT 1) AS leave_kind
          FROM users u
          LEFT JOIN attendance a ON a.user_id = u.id AND a.day = coalesce($1, (now() AT TIME ZONE 'Africa/Abidjan')::date)
          WHERE u.is_active
@@ -208,6 +213,12 @@ pub async fn day(State(state): State<AppState>, me: CurrentUser, Query(q): Query
     .bind(&state.config.workday_start)
     .fetch_all(&state.pool)
     .await?;
+    for r in rows.iter_mut() {
+        let role = Role::parse(&r.role).unwrap_or(Role::Employe);
+        if !super::leaves::rules::can_see(&me, r.user_id, role) {
+            r.leave_kind = None;
+        }
+    }
     Ok(Json(json!({ "rows": rows, "workday_start": state.config.workday_start })))
 }
 

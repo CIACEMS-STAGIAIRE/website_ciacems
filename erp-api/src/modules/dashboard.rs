@@ -60,6 +60,13 @@ pub async fn direction(State(state): State<AppState>, me: CurrentUser) -> AppRes
     )
     .fetch_all(&state.pool)
     .await?;
+    let on_leave: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT l.user_id) FROM leave_requests l JOIN users u ON u.id = l.user_id
+         WHERE u.is_active AND l.status = 'acceptee' AND $1 BETWEEN l.start_date AND l.end_date",
+    )
+    .bind(super::leaves::today(&state.config))
+    .fetch_one(&state.pool)
+    .await?;
     Ok(Json(json!({
         "staff_total": c.staff_total,
         "present_today": c.present_today,
@@ -71,6 +78,8 @@ pub async fn direction(State(state): State<AppState>, me: CurrentUser) -> AppRes
         "projects_at_risk": c.projects_at_risk,
         "clients_with_projects": c.clients_with_projects,
         "to_sign": super::signatures::waiting_for(&state, me.id).await?,
+        "leaves_to_decide": super::leaves::requests::to_decide(&state, &me).await?,
+        "on_leave_today": on_leave,
         "hours": hours,
         "my_tasks": my_tasks_rows(&state, me.id, 5).await?,
         "reports_pending": super::reports::pending_count(&state).await?,
