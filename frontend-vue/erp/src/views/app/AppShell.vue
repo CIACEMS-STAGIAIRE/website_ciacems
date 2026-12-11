@@ -115,15 +115,16 @@ async function logout() {
 </template>
 
 <style scoped>
-.page { min-height: 100dvh; padding: 20px; background: var(--canvas); }
+/* Pleine page : pas de marge ni de cadre autour (ceux des maquettes ne servaient qu'à la présentation). */
+.page { min-height: 100dvh; background: var(--frame); }
 .frame {
-  max-width: 1600px; margin: 0 auto; min-height: calc(100dvh - 40px); background: var(--frame); border-radius: 32px;
+  min-height: 100dvh; background: var(--frame);
   padding: 20px; display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 32px; transition: grid-template-columns .35s var(--ease);
 }
 .frame.mini { grid-template-columns: 92px minmax(0, 1fr); }
 
 .side {
-  position: sticky; top: 20px; align-self: start; height: calc(100dvh - 80px); min-height: 560px;
+  position: sticky; top: 20px; align-self: start; height: calc(100dvh - 40px);
   background: var(--night); color: #a9bdd0; border-radius: 28px; padding: 26px 16px 18px; display: flex; flex-direction: column;
 }
 .brand { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; }

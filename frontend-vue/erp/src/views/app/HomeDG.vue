@@ -321,9 +321,9 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
 </template>
 
 <style scoped>
-.page { min-height: 100dvh; padding: 20px; background: var(--canvas); }
+.page { min-height: 100dvh; background: var(--frame); }
 .home {
-  max-width: 1600px; margin: 0 auto; min-height: calc(100dvh - 40px); background: var(--frame); border-radius: 32px;
+  min-height: 100dvh; background: var(--frame);
   padding: 36px 40px 40px; display: grid; gap: 26px; align-content: start;
 }
 .head { display: flex; align-items: flex-start; gap: 18px; position: relative; z-index: 30; }

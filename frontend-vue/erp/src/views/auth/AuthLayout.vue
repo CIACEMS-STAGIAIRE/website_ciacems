@@ -41,19 +41,20 @@ const date = (d: Date) => d.toLocaleDateString('fr-FR', { timeZone: 'Africa/Abid
 </template>
 
 <style scoped>
-.page { min-height: 100dvh; padding: 20px; background: var(--canvas); display: grid; }
+/* Pleine page : pas de marge ni de cadre autour (ceux des maquettes ne servaient qu'à la présentation). */
+.page { min-height: 100dvh; background: var(--frame); display: grid; }
 .frame {
-  background: var(--frame); border-radius: 32px; padding: 20px; display: grid; gap: 20px;
-  grid-template-columns: minmax(360px, 1fr) minmax(0, 1.08fr); max-width: 1440px; width: 100%; margin: 0 auto;
+  background: var(--frame); padding: 20px; display: grid; gap: 20px; min-height: 100dvh;
+  grid-template-columns: minmax(360px, 1fr) minmax(0, 1.08fr); width: 100%;
 }
-.form-side { display: flex; flex-direction: column; padding: 28px clamp(20px, 5vw, 72px) 20px; }
+.form-side { display: flex; flex-direction: column; padding: 8px clamp(20px, 5vw, 72px) 0; }
 .logo { width: 120px; height: auto; }
-.form-wrap { flex: 1; display: flex; flex-direction: column; justify-content: center; width: min(420px, 100%); padding: 40px 0; }
+.form-wrap { flex: 1; display: flex; flex-direction: column; justify-content: center; width: min(420px, 100%); padding: 24px 0; }
 .foot { font-size: 13px; color: var(--soft); line-height: 1.5; }
 
 .showcase {
   position: relative; overflow: hidden; background: var(--night); color: #fff; border-radius: 28px;
-  padding: 32px; display: flex; flex-direction: column; gap: 28px; min-height: 640px;
+  padding: 32px; display: flex; flex-direction: column; gap: 28px;
 }
 .showcase::before {
   content: ''; position: absolute; width: 620px; height: 620px; right: -220px; bottom: -260px; border-radius: 50%;
