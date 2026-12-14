@@ -2,7 +2,7 @@ use std::{net::SocketAddr, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use erp_api::{
-    admin, auth::handlers::issue_password_token, build_router, cleanup, config::Config, mail::Mailer, state::AppState,
+    admin, auth::handlers::issue_password_token, build_router, cleanup, config::Config, mail::Mailer, reset, state::AppState,
     users::{Role, looks_like_email, normalize_email},
 };
 use sqlx::postgres::PgPoolOptions;
@@ -10,7 +10,9 @@ use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "Usage:
   erp-api                                   start the API
-  erp-api create-admin --email E --name N   create an administrator and print the invitation link";
+  erp-api create-admin --email E --name N   create an administrator and print the invitation link
+  erp-api remise-a-zero [--comptes]         clear the trial data (backup first; --comptes also
+                                            deletes every account that is not an administrator)";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -32,6 +34,7 @@ async fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         None | Some("serve") => serve(state).await,
         Some("create-admin") => create_admin(state, &args[1..]).await,
+        Some("remise-a-zero") => remise_a_zero(state, &args[1..]).await,
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);
@@ -85,5 +88,44 @@ async fn create_admin(state: AppState, args: &[String]) -> Result<()> {
     println!("Administrator {email} created.");
     println!("Open this link within {} hours to choose the password:", state.config.invite_ttl.as_secs() / 3600);
     println!("{link}");
+    Ok(())
+}
+
+const PHRASE: &str = "EFFACER LES ESSAIS";
+
+async fn remise_a_zero(state: AppState, args: &[String]) -> Result<()> {
+    let accounts = match args {
+        [] => false,
+        [a] if a == "--comptes" => true,
+        _ => bail!("{USAGE}"),
+    };
+    println!("Remise à zéro : effacement des essais avant le démarrage.");
+    println!();
+    println!("Effacé : clients, ventes, dépenses, documents et leurs fichiers, parapheur, courriers,");
+    println!("projets, tâches, agenda, congés, pointages, rapports, sessions et journal de connexion ;");
+    println!("les numérotations repartent à 1.");
+    if accounts {
+        println!("Effacé aussi : tous les comptes qui ne sont pas administrateurs.");
+    }
+    println!("Gardé : les comptes{}, les paramètres, les coffres-forts.", if accounts { " administrateurs" } else { "" });
+    println!(
+        "Une sauvegarde est faite d'abord dans {}.",
+        state.config.documents_dir.join(".sauvegardes").display()
+    );
+    println!();
+    println!("Tapez {PHRASE} pour confirmer :");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).context("lecture de la confirmation")?;
+    if line.trim() != PHRASE {
+        println!("Rien n'a été effacé.");
+        std::process::exit(1);
+    }
+    let url = state.config.database_url.clone();
+    let (saved, report) = reset::run(&state, &url, accounts).await?;
+    println!("Sauvegarde : {}", saved.display());
+    println!(
+        "Terminé : {} fichier(s) et {} compte(s) effacés. Téléchargez la sauvegarde hors du serveur.",
+        report.files_deleted, report.accounts_deleted
+    );
     Ok(())
 }

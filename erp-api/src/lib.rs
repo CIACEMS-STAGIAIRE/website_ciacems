@@ -1,6 +1,7 @@
 //! API of the CIACEMS internal ERP (erp.ciacems.net).
 
 pub mod admin;
+pub mod reset;
 pub mod auth;
 pub mod config;
 pub mod error;
