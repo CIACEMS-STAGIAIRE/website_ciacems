@@ -59,7 +59,7 @@ async fn the_assistant_and_the_dg_keep_the_agenda(pool: PgPool) {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0]["title"], "Comité de direction");
     assert_eq!(events[0]["location"], "Salle de réunion");
-    assert_eq!(events[0]["created_by_name"].is_string(), true);
+    assert!(events[0]["created_by_name"].is_string());
 
     // The DG moves it; the assistant sees the change.
     let mut moved = meeting("Comité de direction", "2027-01-12T15:00:00Z", "2027-01-12T16:00:00Z");
