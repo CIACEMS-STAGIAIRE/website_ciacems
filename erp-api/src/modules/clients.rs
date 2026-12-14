@@ -32,6 +32,8 @@ pub struct Client {
     pub city: Option<String>,
     pub address: Option<String>,
     pub notes: Option<String>,
+    /// Taxpayer account number (« compte contribuable »), printed on invoices.
+    pub tax_id: Option<String>,
     pub is_archived: bool,
     pub project_count: i64,
     pub active_projects: i64,
@@ -41,7 +43,7 @@ pub struct Client {
 
 macro_rules! client_select {
     ($tail:literal) => {
-        concat!("SELECT c.id, c.name, c.kind, c.contact_name, c.email, c.phone, c.city, c.address, c.notes, c.is_archived,
+        concat!("SELECT c.id, c.name, c.kind, c.contact_name, c.email, c.phone, c.city, c.address, c.notes, c.tax_id, c.is_archived,
         (SELECT count(*) FROM projects p WHERE p.client_id = c.id) AS project_count,
         (SELECT count(*) FROM projects p WHERE p.client_id = c.id AND p.status = 'en_cours') AS active_projects,
         c.created_at
@@ -75,6 +77,7 @@ pub struct ClientInput {
     pub city: Option<String>,
     pub address: Option<String>,
     pub notes: Option<String>,
+    pub tax_id: Option<String>,
     pub is_archived: Option<bool>,
 }
 
@@ -87,6 +90,7 @@ struct Clean {
     city: Option<String>,
     address: Option<String>,
     notes: Option<String>,
+    tax_id: Option<String>,
 }
 
 fn clean(i: ClientInput) -> AppResult<Clean> {
@@ -104,6 +108,7 @@ fn clean(i: ClientInput) -> AppResult<Clean> {
         city: opt_text(i.city, 80, "La ville")?,
         address: opt_text(i.address, 240, "L'adresse")?,
         notes: opt_text(i.notes, 4000, "Les notes")?,
+        tax_id: opt_text(i.tax_id, 40, "Le compte contribuable")?,
     })
 }
 
@@ -119,8 +124,8 @@ pub async fn create(State(state): State<AppState>, me: CurrentUser, Json(input):
     let c = clean(input)?;
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO clients (id, name, kind, contact_name, email, phone, city, address, notes, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        "INSERT INTO clients (id, name, kind, contact_name, email, phone, city, address, notes, created_by, tax_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(id)
     .bind(&c.name)
@@ -132,6 +137,7 @@ pub async fn create(State(state): State<AppState>, me: CurrentUser, Json(input):
     .bind(&c.address)
     .bind(&c.notes)
     .bind(me.id)
+    .bind(&c.tax_id)
     .execute(&state.pool)
     .await
     .map_err(duplicate)?;
@@ -160,7 +166,7 @@ pub async fn update(
     let c = clean(input)?;
     let r = sqlx::query(
         "UPDATE clients SET name = $2, kind = $3, contact_name = $4, email = $5, phone = $6, city = $7, address = $8,
-                notes = $9, is_archived = $10, updated_at = now()
+                notes = $9, is_archived = $10, tax_id = $11, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -173,6 +179,7 @@ pub async fn update(
     .bind(&c.address)
     .bind(&c.notes)
     .bind(archived)
+    .bind(&c.tax_id)
     .execute(&state.pool)
     .await
     .map_err(duplicate)?;

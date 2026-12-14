@@ -22,6 +22,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Projets', icon: 'folder', to: '/projets' },
           { label: 'Mes tâches', icon: 'check', to: '/mes-taches' },
           { label: 'Clients', icon: 'briefcase', to: '/clients' },
+          { label: 'Ventes', icon: 'invoice', to: '/ventes' },
           { label: 'Personnel', icon: 'users', to: '/personnel' },
           { label: 'Pointages', icon: 'clock', to: '/pointages' },
           { label: 'Rapports', icon: 'note', to: '/rapports' },
@@ -55,6 +56,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
         items: [
           { label: 'Mon bureau', icon: 'home', to: '/bureau' },
           { label: 'Clients', icon: 'briefcase', to: '/clients' },
+          { label: 'Devis et factures', icon: 'invoice', to: '/ventes' },
           { label: 'Personnel', icon: 'users', to: '/personnel' },
           { label: 'Pointages', icon: 'clock', to: '/pointages' },
           { label: 'Mes tâches', icon: 'check', to: '/mes-taches' },

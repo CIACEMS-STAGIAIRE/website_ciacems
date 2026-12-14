@@ -51,13 +51,13 @@ const open = ref(false)
 const editingId = ref<string | null>(null)
 const saving = ref(false)
 const formError = ref('')
-const blank = () => ({ name: '', kind: 'entreprise', contact_name: '', email: '', phone: '', city: 'Abidjan', address: '', notes: '', is_archived: false })
+const blank = () => ({ name: '', kind: 'entreprise', contact_name: '', email: '', phone: '', city: 'Abidjan', address: '', notes: '', tax_id: '', is_archived: false })
 const form = ref(blank())
 
 function openForm(c: Client | null) {
   editingId.value = c?.id ?? null
   form.value = c
-    ? { name: c.name, kind: c.kind, contact_name: c.contact_name ?? '', email: c.email ?? '', phone: c.phone ?? '', city: c.city ?? '', address: c.address ?? '', notes: c.notes ?? '', is_archived: c.is_archived }
+    ? { name: c.name, kind: c.kind, contact_name: c.contact_name ?? '', email: c.email ?? '', phone: c.phone ?? '', city: c.city ?? '', address: c.address ?? '', notes: c.notes ?? '', tax_id: c.tax_id ?? '', is_archived: c.is_archived }
     : blank()
   formError.value = ''
   detail.value = null
@@ -152,6 +152,7 @@ async function save() {
         <label class="field"><span>Téléphone</span><input v-model.trim="form.phone" type="tel" maxlength="40" placeholder="+225 …" /></label>
         <label class="field"><span>Email</span><input v-model.trim="form.email" type="email" maxlength="200" /></label>
         <label class="field"><span>Ville</span><input v-model.trim="form.city" maxlength="80" /></label>
+        <label class="field"><span>Compte contribuable</span><input v-model.trim="form.tax_id" maxlength="40" placeholder="Ex. 1234567 A" /><small>Imprimé sur les factures.</small></label>
         <label class="field full"><span>Adresse</span><input v-model.trim="form.address" maxlength="300" /></label>
         <label class="field full"><span>Notes</span><textarea v-model="form.notes" maxlength="4000" /></label>
         <label v-if="editingId" class="check full"><input v-model="form.is_archived" type="checkbox" /> Client archivé (masqué de la liste et des nouveaux projets)</label>

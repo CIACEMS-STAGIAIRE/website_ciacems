@@ -66,12 +66,13 @@ Chaque événement de sécurité est journalisé dans la table `auth_events`.
 | Tableau de bord (`/dashboard`) | administrateur, direction |
 | Projets et tâches | direction : tout ; chef de projet : son projet ; les autres : les projets où une tâche leur est assignée (ils peuvent en changer le statut) |
 | Clients | administrateur, direction, assistante |
+| Ventes (`/ventes`) : devis, factures, avoirs | préparation, devis, paiements, référence FNE : administrateur, direction, assistante ; émission des factures et avoirs : direction seule ; paramètres de facturation : administrateur, direction |
 | Personnel | lecture : administrateur, direction, assistante ; modification de la fiche et du rôle : administrateur |
 | Pointages | chacun pointe pour soi, au cabinet (réseau du bureau ou position à moins de 50 m) ; la vue de l'équipe est réservée à la direction et à l'assistante |
 | Congés (`/conges`) | chacun demande les siens ; décision, calendrier et soldes : administrateur et direction (voir ci-dessous) ; l'assistante ne voit que les siens |
 | Rapports d'activité | chacun rédige le sien (un par semaine, lundi → dimanche) ; la direction lit, valide ou renvoie avec un commentaire obligatoire |
 | Documents | dépôt, modification, archivage : administrateur, direction, assistante ; lecture : tous, sauf les documents « direction » ; suppression définitive : administrateur |
-| Mes applications (`/espace`) | chacun ses raccourcis ; écran prévu pour la direction et l'administrateur |
+| Mes applications (`/espace`) | chacun ses raccourcis, avec le logo de chaque site (récupéré par le serveur, jamais sur une adresse interne) ; écran prévu pour la direction et l'administrateur |
 | Coffre-fort (`/coffre`) | direction et administrateur, chacun le sien ; personne d'autre ne peut le lire, pas même l'administrateur |
 | Parapheur (`/parapheur`) | soumission : administrateur, direction, assistante ; décision (signer, refuser) : le seul signataire désigné, membre de la direction ou administrateur |
 
@@ -118,6 +119,17 @@ d'origine), avec leur empreinte SHA-256. Taille maximale `DOCUMENT_MAX_MB` (25 M
 PDF, images (PNG, JPEG, WebP), Word, Excel, PowerPoint, OpenDocument, ZIP, texte et CSV ; le type est vérifié sur
 le contenu réel du fichier, pas seulement sur l'extension. Seuls PDF et images s'ouvrent dans le navigateur, le
 reste est toujours téléchargé.
+
+### Ventes
+
+- Brouillon (modifiable, sans numéro) → émis : numéro `DEV-` / `FAC-` / `AV-AAAA-0001`, suite continue par sorte
+  et par année, sans trou ; le client et l'en-tête de l'entreprise sont copiés dans la pièce, qui ne change plus.
+- Montants en francs CFA entiers, quantités au centième, TVA par ligne (18 %, 9 %, exonéré), tous les calculs
+  faits par le serveur. Un devis émis se transforme en facture ; une facture émise ne s'annule que par un avoir
+  (au plus ce qui reste de la facture). Paiements partiels, historique de chaque pièce (`sales_events`).
+- PDF A4 généré par le serveur (`GET /sales/{id}/pdf`), en-tête et pied de page tirés des paramètres de facturation.
+- Facture normalisée électronique (FNE) : pas encore connectée à la DGI ; la référence se saisit à la main sur
+  chaque facture ou avoir émis. La connexion par API sera une étape suivante.
 
 ### Coffre-fort
 
