@@ -20,6 +20,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Accueil', icon: 'home', to: '/direction' },
           { label: 'Tableau de bord', icon: 'chart', to: '/tableau-de-bord' },
           { label: 'Projets', icon: 'folder', to: '/projets' },
+          { label: 'Agenda', icon: 'calendar', to: '/agenda' },
           { label: 'Mes tâches', icon: 'check', to: '/mes-taches' },
           { label: 'Clients', icon: 'briefcase', to: '/clients' },
           { label: 'Ventes', icon: 'invoice', to: '/ventes' },
@@ -55,6 +56,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
         title: 'Bureau',
         items: [
           { label: 'Mon bureau', icon: 'home', to: '/bureau' },
+          { label: 'Agenda du DG', icon: 'calendar', to: '/agenda' },
           { label: 'Clients', icon: 'briefcase', to: '/clients' },
           { label: 'Devis et factures', icon: 'invoice', to: '/ventes' },
           { label: 'Personnel', icon: 'users', to: '/personnel' },
@@ -66,7 +68,6 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Courrier', icon: 'mail', to: '/documents?vue=courrier' },
           { label: 'Archives', icon: 'archive', to: '/documents?vue=archives' },
           { label: 'Rapport d’activité', icon: 'chart', to: '/rapports' },
-          { label: 'Agenda du DG', icon: 'calendar', soon: true },
         ],
       },
       { title: 'Compte', items: [account] },

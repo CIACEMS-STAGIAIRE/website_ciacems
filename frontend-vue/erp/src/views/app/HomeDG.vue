@@ -8,6 +8,7 @@ import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import PinPad from '../../components/PinPad.vue'
 import SignDialog from '../../components/SignDialog.vue'
+import TodayAgenda from '../../components/TodayAgenda.vue'
 import { fmtDate } from '../../labels'
 import { currentUser, signOut } from '../../session'
 import type { SignatureRequest } from '../../types'
@@ -234,6 +235,8 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
             </a>
           </div>
         </section>
+
+        <TodayAgenda class="rise d4" title="Mon agenda aujourd’hui" />
 
         <section class="card sign-card rise d4">
           <div class="sec-head">

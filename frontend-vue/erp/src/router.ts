@@ -41,6 +41,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'ventes/parametres', component: () => import('./views/modules/SalesSettings.vue'), meta: { roles: ['admin', 'direction'], title: 'Paramètres de facturation' } },
       { path: 'ventes/:id', component: () => import('./views/modules/SaleDetail.vue'), props: true, meta: { roles: ['admin', 'direction', 'assistante'], title: 'Pièce de vente' } },
       { path: 'ventes/:id/modifier', component: () => import('./views/modules/SaleEditor.vue'), props: true, meta: { roles: ['admin', 'direction', 'assistante'], title: 'Modifier la pièce' } },
+      { path: 'agenda', component: () => import('./views/modules/AgendaPage.vue'), meta: { roles: ['admin', 'direction', 'assistante'], title: 'Agenda du DG' } },
       { path: 'personnel', component: () => import('./views/modules/StaffPage.vue'), meta: { roles: ['admin', 'direction', 'assistante'], title: 'Personnel' } },
       { path: 'pointages', component: () => import('./views/modules/AttendancePage.vue'), meta: { title: 'Pointages' } },
       { path: 'conges', component: () => import('./views/modules/LeavesPage.vue'), meta: { title: 'Mes congés' } },

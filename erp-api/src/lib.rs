@@ -23,7 +23,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{attendance, clients, dashboard, documents, leaves, projects, reports, sales, shortcuts, signatures, staff, vault},
+    modules::{agenda, attendance, clients, dashboard, documents, leaves, projects, reports, sales, shortcuts, signatures, staff, vault},
     state::AppState,
 };
 
@@ -86,6 +86,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sales/{id}/payments/{payment_id}", axum::routing::delete(sales::documents::delete_payment))
         .route("/sales/{id}/fne", put(sales::documents::set_fne))
         .route("/sales/{id}/pdf", get(sales::pdf::download))
+        .route("/agenda", get(agenda::list).post(agenda::create))
+        .route("/agenda/feed", get(agenda::feed_status).post(agenda::new_feed))
+        .route("/agenda/feed/{file}", get(agenda::feed))
+        .route("/agenda/{id}", put(agenda::update).delete(agenda::delete))
         .route("/shortcuts", get(shortcuts::list).post(shortcuts::create))
         .route("/shortcuts/order", post(shortcuts::reorder))
         .route("/shortcuts/{id}", put(shortcuts::update).delete(shortcuts::delete))

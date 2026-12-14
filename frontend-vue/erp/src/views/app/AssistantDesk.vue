@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import Icon, { type IconName } from '../../components/Icon.vue'
 import SecurityCard from '../../components/SecurityCard.vue'
+import TodayAgenda from '../../components/TodayAgenda.vue'
 import { currentUser } from '../../session'
 import { greeting, today } from './greeting'
 import './workspace.css'
 
 const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'pen', name: 'Parapheur', text: 'Soumettre un document à la signature du DG et suivre les retours', to: '/parapheur' },
+  { icon: 'calendar', name: 'Agenda du DG', text: 'Rendez-vous et réunions de la direction', to: '/agenda' },
   { icon: 'mail', name: 'Courrier', text: 'Enregistrer le courrier reçu et envoyé', to: '/documents?vue=courrier' },
   { icon: 'file', name: 'Documents', text: 'Déposer et retrouver un document par nom, date ou client', to: '/documents' },
   { icon: 'clock', name: 'Pointages', text: 'Qui est arrivé, qui est en retard aujourd’hui', to: '/pointages' },
@@ -15,7 +17,6 @@ const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'scan', name: 'Scanner', text: 'Numériser un courrier et le ranger directement dans le bon dossier' },
   { icon: 'printer', name: 'Imprimer', text: 'Envoyer un document à l’imprimante du bureau' },
   { icon: 'pen', name: 'Nouveau document', text: 'Lettre, note ou attestation à partir d’un modèle CIACEMS' },
-  { icon: 'calendar', name: 'Agenda du DG', text: 'Rendez-vous et réunions de la direction' },
 ]
 </script>
 
@@ -39,7 +40,7 @@ const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
           </component>
         </div>
       </div>
-      <aside class="ws-aside"><SecurityCard /></aside>
+      <aside class="ws-aside"><TodayAgenda title="Agenda du DG aujourd’hui" /><SecurityCard /></aside>
     </div>
   </section>
 </template>

@@ -1,6 +1,7 @@
 //! Business modules of the ERP: clients, projects and tasks, staff, attendance (lot 2),
 //! activity reports and documents (lot 3), personal shortcuts and vault (lot 4).
 
+pub mod agenda;
 pub mod attendance;
 pub mod clients;
 pub mod dashboard;
