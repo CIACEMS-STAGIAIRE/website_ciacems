@@ -9,6 +9,7 @@ import './workspace.css'
 const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'pen', name: 'Parapheur', text: 'Soumettre un document à la signature du DG et suivre les retours', to: '/parapheur' },
   { icon: 'calendar', name: 'Agenda du DG', text: 'Rendez-vous et réunions de la direction', to: '/agenda' },
+  { icon: 'note', name: 'Nouveau document', text: 'Lettre, attestation ou ordre de mission à partir d’un modèle CIACEMS', to: '/modeles' },
   { icon: 'mail', name: 'Courrier', text: 'Enregistrer le courrier reçu et envoyé', to: '/documents?vue=courrier' },
   { icon: 'file', name: 'Documents', text: 'Déposer et retrouver un document par nom, date ou client', to: '/documents' },
   { icon: 'clock', name: 'Pointages', text: 'Qui est arrivé, qui est en retard aujourd’hui', to: '/pointages' },
@@ -16,7 +17,6 @@ const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'users', name: 'Personnel', text: 'Postes, contrats et périodes de stage', to: '/personnel' },
   { icon: 'scan', name: 'Scanner', text: 'Numériser un courrier et le ranger directement dans le bon dossier' },
   { icon: 'printer', name: 'Imprimer', text: 'Envoyer un document à l’imprimante du bureau' },
-  { icon: 'pen', name: 'Nouveau document', text: 'Lettre, note ou attestation à partir d’un modèle CIACEMS' },
 ]
 </script>
 

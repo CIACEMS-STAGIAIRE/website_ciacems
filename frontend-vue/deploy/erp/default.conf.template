@@ -56,7 +56,7 @@ server {
 
   # Fichiers servis par l'API : en-têtes propres (le lecteur PDF du navigateur doit pouvoir s'ouvrir,
   # aucun script ne peut s'exécuter, la page ne peut pas être intégrée ailleurs).
-  location ~ ^/api/(documents/[0-9a-fA-F-]+/file|signatures/[0-9a-fA-F-]+/(file|signed))$ {
+  location ~ ^/api/(documents/[0-9a-fA-F-]+/file|signatures/[0-9a-fA-F-]+/(file|signed)|sales/[0-9a-fA-F-]+/pdf|letters/[0-9a-fA-F-]+/pdf)$ {
     proxy_pass ${ERP_API_UPSTREAM};
     proxy_http_version 1.1;
     proxy_set_header Host $host;

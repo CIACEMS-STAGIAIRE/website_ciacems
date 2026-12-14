@@ -54,3 +54,16 @@ Modèles : **lettre officielle**, **attestation de travail**, **attestation de s
   l'imprimante, branchement (Wi-Fi ou USB) et système du poste (Windows ?).
   GPUI n'est pas adapté : il faudrait réécrire toute l'interface.
 - En attendant : numériser avec l'appareil photo du téléphone, directement dans Documents.
+
+## 4. Décisions prises pendant la réalisation
+
+- Journée entière : l'API parle du dernier jour inclus (saisi comme tel) ; la base garde le minuit suivant, et le
+  flux iCal l'écrit ainsi (`DTEND;VALUE=DATE`, exclusif, comme le veut la norme).
+- L'assistante peut valider un document (le numéro est celui du registre de départ, qu'elle tient) ; la signature
+  reste au DG, dans le parapheur.
+- Les attestations s'écrivent au nom de la société (« La société CIACEMS …, représentée par … atteste … ») :
+  formule neutre, sans « Je soussigné(e) ».
+- Aperçu : le PDF s'ouvre dans un nouvel onglet (comme les factures), pas dans la page : l'API interdit d'être
+  intégrée dans un cadre.
+- nginx : les PDF des ventes et des documents passent par la règle des fichiers (`object-src 'self'`), comme les
+  documents et le parapheur, pour que le lecteur PDF du navigateur s'ouvre.

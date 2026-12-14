@@ -28,6 +28,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Pointages', icon: 'clock', to: '/pointages' },
           { label: 'Rapports', icon: 'note', to: '/rapports' },
           { label: 'Documents', icon: 'file', to: '/documents' },
+          { label: 'Nouveau document', icon: 'note', to: '/modeles' },
         ],
       },
       {
@@ -65,6 +66,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Mes congés', icon: 'calendar', to: '/conges' },
           { label: 'Parapheur', icon: 'pen', to: '/parapheur' },
           { label: 'Documents', icon: 'file', to: '/documents' },
+          { label: 'Nouveau document', icon: 'note', to: '/modeles' },
           { label: 'Courrier', icon: 'mail', to: '/documents?vue=courrier' },
           { label: 'Archives', icon: 'archive', to: '/documents?vue=archives' },
           { label: 'Rapport d’activité', icon: 'chart', to: '/rapports' },
