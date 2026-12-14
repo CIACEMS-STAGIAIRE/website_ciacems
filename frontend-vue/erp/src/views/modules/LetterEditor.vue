@@ -5,6 +5,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import { fmtDate, signatureStatus } from '../../labels'
+import { openPrint } from '../../printer'
+import { desktopInvoke } from '../../scanner'
 import { commonFields, letterStatus, missing, prefill, templates, type Letter, type StaffLite, type Template } from '../../letters'
 import '../app/workspace.css'
 import './modules.css'
@@ -151,6 +153,7 @@ async function remove() {
 }
 
 const canResend = computed(() => frozen.value && (!letter.value?.signature_request_id || letter.value.signature_status === 'annule'))
+const canPrint = desktopInvoke() !== null
 </script>
 
 <template>
@@ -180,7 +183,8 @@ const canResend = computed(() => frozen.value && (!letter.value?.signature_reque
           <small>Il ne change plus. Ouvrez le PDF pour l’imprimer, ou envoyez-le à la signature du DG.</small>
         </div>
         <div class="done-actions">
-          <a class="btn ghost" :href="`/api/letters/${letter!.id}/pdf`" target="_blank" rel="noopener"><Icon name="printer" :size="16" /> PDF / Imprimer</a>
+          <button v-if="canPrint" class="btn ghost" type="button" @click="openPrint({ title: letter!.title, url: `/api/letters/${letter!.id}/pdf` })"><Icon name="printer" :size="16" /> Imprimer</button>
+          <a class="btn ghost" :href="`/api/letters/${letter!.id}/pdf`" target="_blank" rel="noopener"><Icon :name="canPrint ? 'eye' : 'printer'" :size="16" /> {{ canPrint ? 'PDF' : 'PDF / Imprimer' }}</a>
           <RouterLink class="btn ghost" :to="`/modeles/nouveau?depuis=${letter!.id}`"><Icon name="copy" :size="16" /> Refaire à partir de celui-ci</RouterLink>
         </div>
       </div>

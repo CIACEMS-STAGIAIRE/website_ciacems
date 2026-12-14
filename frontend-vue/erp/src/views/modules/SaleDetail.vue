@@ -6,6 +6,8 @@ import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import { fmtDate, fmtTime } from '../../labels'
+import { openPrint } from '../../printer'
+import { desktopInvoke } from '../../scanner'
 import { eventLabel, fcfa, kindLabel, methods, parseAmount, qtyText, saleState, type SaleDetail } from '../../sales'
 import { currentUser } from '../../session'
 import '../app/workspace.css'
@@ -35,6 +37,7 @@ const draft = computed(() => doc.value?.status === 'brouillon')
 const canIssue = computed(() => (doc.value?.kind === 'devis' ? true : role.value === 'direction'))
 const state = computed(() => (doc.value ? saleState(doc.value) : ['', '']))
 const pdfUrl = computed(() => `/api/sales/${props.id}/pdf`)
+const canPrint = desktopInvoke() !== null
 const listUrl = computed(() => `/ventes?vue=${doc.value?.kind === 'devis' ? 'devis' : doc.value?.kind === 'avoir' ? 'avoirs' : 'factures'}`)
 
 async function act(fn: () => Promise<unknown>, done: string) {
@@ -161,6 +164,7 @@ async function saveFne() {
         </div>
         <div class="head-actions">
           <a :href="pdfUrl" target="_blank" rel="noopener" class="btn ghost"><Icon name="download" :size="18" /> PDF</a>
+          <button v-if="canPrint" type="button" class="btn ghost" @click="openPrint({ title: `${kindLabel[doc!.kind]} ${doc!.number ?? '(brouillon)'}`, url: pdfUrl })"><Icon name="printer" :size="18" /> Imprimer</button>
           <template v-if="draft">
             <button type="button" class="btn ghost" :disabled="busy" @click="removeDraft"><Icon name="close" :size="18" /> Supprimer</button>
             <RouterLink :to="`/ventes/${doc.id}/modifier`" class="btn ghost"><Icon name="pen" :size="18" /> Modifier</RouterLink>

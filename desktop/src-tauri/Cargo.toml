@@ -1,0 +1,16 @@
+[package]
+name = "ciacems-erp"
+version = "0.1.0"
+edition = "2024"
+description = "CIACEMS ERP sur le poste de travail, avec le scanner du bureau."
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2.5", features = [] }
+
+[dependencies]
+escl = { path = "../escl" }
+ipp = { path = "../ipp" }
+serde_json = "1.0.157"
+serde = { version = "1.0.230", features = ["derive"] }
+tauri = { version = "2.13", features = [] }
