@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api, ApiError, roleLabels, type Role } from '../../api'
 import Icon from '../../components/Icon.vue'
+import Modal from '../../components/Modal.vue'
+import { contracts, nullify } from '../../labels'
 import { currentUser } from '../../session'
 import './workspace.css'
 
@@ -71,6 +73,102 @@ async function act(a: Account, action: 'invite' | 'disable' | 'enable' | 'unlock
   }
 }
 
+// Modifier : tout sauf le mot de passe (fiche complète, e-mail compris).
+interface Staff {
+  id: string
+  full_name: string
+  email: string
+  role: Role
+  job_title: string | null
+  department: string | null
+  phone: string | null
+  contract: string | null
+  start_date: string | null
+  end_date: string | null
+  initials: string | null
+}
+const editing = ref<Account | null>(null)
+const editForm = ref({ full_name: '', email: '', role: 'employe' as Role, job_title: '', department: '', phone: '', contract: '', start_date: '', end_date: '', initials: '' })
+const editError = ref('')
+const saving = ref(false)
+async function edit(a: Account) {
+  feedback.value = null
+  try {
+    const s = (await api<{ staff: Staff[] }>('/staff')).staff.find((x) => x.id === a.id)
+    editForm.value = {
+      full_name: a.full_name, email: a.email, role: a.role, job_title: s?.job_title ?? '', department: s?.department ?? '',
+      phone: s?.phone ?? '', contract: s?.contract ?? '', start_date: s?.start_date ?? '', end_date: s?.end_date ?? '', initials: s?.initials ?? '',
+    }
+    editError.value = ''
+    editing.value = a
+  } catch (e) {
+    fail(e)
+  }
+}
+async function saveEdit() {
+  const a = editing.value!
+  const emailChanged = editForm.value.email.toLowerCase() !== a.email.toLowerCase()
+  if ((emailChanged || editForm.value.role !== a.role) && !confirm(`Les sessions ouvertes de ${a.full_name} seront fermées. Continuer ?`)) return
+  saving.value = true
+  editError.value = ''
+  try {
+    await api(`/staff/${a.id}`, { method: 'PUT', body: nullify(editForm.value) })
+    feedback.value = {
+      kind: 'ok',
+      text: emailChanged
+        ? 'Compte mis à jour. Sessions fermées ; une nouvelle invitation est partie si la personne n’avait pas encore de mot de passe.'
+        : 'Compte mis à jour.',
+    }
+    editing.value = null
+    await load()
+  } catch (e) {
+    editError.value = e instanceof ApiError ? e.message : 'Une erreur est survenue.'
+  } finally {
+    saving.value = false
+  }
+}
+
+// Supprimer définitivement : seulement un compte sans trace à conserver.
+const removing = ref<Account | null>(null)
+const traces = ref<{ label: string; count: number }[] | null>(null)
+const removeForm = ref({ full_name: '', password: '' })
+const removeError = ref('')
+const deleting = ref(false)
+const nameMatches = computed(() => !!removing.value && removeForm.value.full_name.trim() === removing.value.full_name.trim())
+async function askRemove(a: Account) {
+  feedback.value = null
+  removing.value = a
+  traces.value = null
+  removeForm.value = { full_name: '', password: '' }
+  removeError.value = ''
+  try {
+    traces.value = (await api<{ traces: { label: string; count: number }[] }>(`/admin/users/${a.id}/traces`)).traces
+  } catch (e) {
+    removeError.value = e instanceof ApiError ? e.message : 'Une erreur est survenue.'
+  }
+}
+async function remove() {
+  const a = removing.value!
+  deleting.value = true
+  removeError.value = ''
+  try {
+    await api(`/admin/users/${a.id}`, { method: 'DELETE', body: removeForm.value })
+    feedback.value = { kind: 'ok', text: `Compte de ${a.full_name} supprimé définitivement.` }
+    removing.value = null
+    await load()
+  } catch (e) {
+    removeError.value = e instanceof ApiError ? e.message : 'Une erreur est survenue.'
+  } finally {
+    deleting.value = false
+    removeForm.value.password = ''
+  }
+}
+async function disableInstead() {
+  const a = removing.value!
+  removing.value = null
+  await act(a, 'disable')
+}
+
 function status(a: Account): [string, string] {
   if (!a.is_active) return ['Désactivé', 'off']
   if (a.locked_until) return [`Verrouillé jusqu'à ${new Date(a.locked_until).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`, 'warn']
@@ -126,6 +224,7 @@ const lastSeen = (d: string | null) =>
             <td><span class="status" :class="status(a)[1]">{{ status(a)[0] }}</span></td>
             <td>{{ lastSeen(a.last_login_at) }}</td>
             <td class="actions">
+              <button class="btn ghost small" type="button" @click="edit(a)">Modifier</button>
               <template v-if="a.is_active">
                 <button v-if="a.locked_until" class="btn ghost small" type="button" @click="act(a, 'unlock')">Déverrouiller</button>
                 <button class="btn ghost small" type="button" @click="act(a, 'invite')">
@@ -134,11 +233,65 @@ const lastSeen = (d: string | null) =>
                 <button v-if="a.id !== currentUser!.id" class="btn ghost small danger" type="button" @click="act(a, 'disable')">Désactiver</button>
               </template>
               <button v-else class="btn ghost small" type="button" @click="act(a, 'enable')">Réactiver</button>
+              <button v-if="a.id !== currentUser!.id" class="btn ghost small danger" type="button" @click="askRemove(a)">Supprimer</button>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <Modal :open="!!editing" :title="editing ? `Modifier le compte de ${editing.full_name}` : ''" wide @close="editing = null">
+      <form class="form-grid" novalidate @submit.prevent="saveEdit">
+        <label class="field"><span>Nom complet</span><input v-model.trim="editForm.full_name" required maxlength="120" /></label>
+        <label class="field"><span>Adresse email</span><input v-model.trim="editForm.email" type="email" required autocomplete="off" /></label>
+        <label class="field">
+          <span>Rôle dans l’ERP</span>
+          <select v-model="editForm.role" :disabled="editing?.id === currentUser!.id">
+            <option v-for="r in roles" :key="r" :value="r">{{ roleLabels[r] }}</option>
+          </select>
+        </label>
+        <label class="field"><span>Poste</span><input v-model.trim="editForm.job_title" maxlength="120" /></label>
+        <label class="field"><span>Service</span><input v-model.trim="editForm.department" maxlength="120" /></label>
+        <label class="field"><span>Téléphone</span><input v-model.trim="editForm.phone" type="tel" maxlength="40" /></label>
+        <label class="field">
+          <span>Contrat</span>
+          <select v-model="editForm.contract"><option value="">Non renseigné</option><option v-for="(v, k) in contracts" :key="k" :value="k">{{ v }}</option></select>
+        </label>
+        <label class="field"><span>Initiales <em>(ordres de dépense)</em></span>
+          <input v-model.trim="editForm.initials" maxlength="4" style="text-transform: uppercase" @blur="editForm.initials = editForm.initials.toUpperCase()" />
+        </label>
+        <label class="field"><span>Date d’entrée</span><input v-model="editForm.start_date" type="date" /></label>
+        <label class="field"><span>Date de fin (CDD, stage)</span><input v-model="editForm.end_date" type="date" /></label>
+        <p class="hint full">Le mot de passe ne se modifie pas ici : envoyez un lien de réinitialisation.</p>
+        <p v-if="editError" class="notice error full" role="alert">{{ editError }}</p>
+        <div class="form-actions full">
+          <button class="btn ghost" type="button" @click="editing = null">Annuler</button>
+          <button class="btn" type="submit" :disabled="saving || !editForm.full_name || !editForm.email">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
+        </div>
+      </form>
+    </Modal>
+
+    <Modal :open="!!removing" :title="removing ? `Supprimer le compte de ${removing.full_name}` : ''" @close="removing = null">
+      <p v-if="traces === null && !removeError" class="empty">Vérification…</p>
+      <template v-else-if="traces && traces.length">
+        <p class="notice error">Ce compte ne peut pas être supprimé : {{ traces.map((t) => t.label).join(', ') }}. Ces pièces doivent garder leur auteur.</p>
+        <div class="form-actions">
+          <button class="btn ghost" type="button" @click="removing = null">Retour</button>
+          <button v-if="removing?.is_active" class="btn" type="button" @click="disableInstead">Désactiver le compte</button>
+        </div>
+      </template>
+      <form v-else-if="traces" class="form-grid one" novalidate @submit.prevent="remove">
+        <p class="notice info">Tout ce qui appartient à {{ removing?.full_name }} sera effacé : pointages, congés, tâches, agenda, coffre-fort. C’est irréversible.</p>
+        <label class="field"><span>Retapez le nom : <b>{{ removing?.full_name }}</b></span><input v-model="removeForm.full_name" autocomplete="off" /></label>
+        <label class="field"><span>Votre mot de passe</span><input v-model="removeForm.password" type="password" autocomplete="current-password" /></label>
+        <p v-if="removeError" class="notice error" role="alert">{{ removeError }}</p>
+        <div class="form-actions">
+          <button class="btn ghost" type="button" @click="removing = null">Annuler</button>
+          <button class="btn danger-fill" type="submit" :disabled="deleting || !nameMatches || !removeForm.password">{{ deleting ? 'Suppression…' : 'Supprimer définitivement' }}</button>
+        </div>
+      </form>
+      <p v-if="removeError && traces === null" class="notice error" role="alert">{{ removeError }}</p>
+    </Modal>
   </section>
 </template>
 
@@ -166,6 +319,9 @@ td small { color: var(--muted); }
 .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .danger { color: var(--red); }
 .empty { padding: 24px; color: var(--muted); }
+.form-grid.one { grid-template-columns: 1fr; }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+.danger-fill { background: var(--red); }
 @media (max-width: 1280px) { .create { grid-template-columns: 1fr 1fr; } .create-title { grid-column: 1 / -1; } }
 @media (max-width: 600px) { .create { grid-template-columns: 1fr; } }
 </style>
