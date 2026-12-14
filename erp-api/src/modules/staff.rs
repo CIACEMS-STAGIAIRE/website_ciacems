@@ -111,6 +111,12 @@ pub async fn update(
     };
     let previous: Option<(String,)> = sqlx::query_as("SELECT role FROM users WHERE id = $1").bind(id).fetch_optional(&state.pool).await?;
     let (previous_role,) = previous.ok_or(AppError::NotFound)?;
+    // Every field is checked before anything changes: a refused form changes nothing.
+    let full_name = req_text(i.full_name, 120, "Le nom complet")?;
+    let job_title = opt_text(i.job_title, 120, "La fonction")?;
+    let department = opt_text(i.department, 80, "Le service")?;
+    let phone = opt_text(i.phone, 40, "Le téléphone")?;
+    let initials = initials(i.initials)?;
     if let Some(email) = i.email.as_deref() {
         change_email(&state, &me, &client, id, email).await?;
     }
@@ -120,15 +126,15 @@ pub async fn update(
          WHERE id = $1",
     )
     .bind(id)
-    .bind(req_text(i.full_name, 120, "Le nom complet")?)
+    .bind(full_name)
     .bind(i.role.as_str())
-    .bind(opt_text(i.job_title, 120, "La fonction")?)
-    .bind(opt_text(i.department, 80, "Le service")?)
-    .bind(opt_text(i.phone, 40, "Le téléphone")?)
+    .bind(job_title)
+    .bind(department)
+    .bind(phone)
     .bind(contract)
     .bind(i.start_date)
     .bind(i.end_date)
-    .bind(initials(i.initials)?)
+    .bind(initials)
     .execute(&state.pool)
     .await?;
     // A role change takes effect at once: open sessions are closed.

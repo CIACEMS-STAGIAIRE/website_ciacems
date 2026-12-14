@@ -12,7 +12,7 @@ const USAGE: &str = "Usage:
   erp-api                                   start the API
   erp-api create-admin --email E --name N   create an administrator and print the invitation link
   erp-api remise-a-zero [--comptes]         clear the trial data (backup first; --comptes also
-                                            deletes every account that is not an administrator)";
+                                            deletes the accounts that are neither administrators nor vault owners)";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -105,7 +105,7 @@ async fn remise_a_zero(state: AppState, args: &[String]) -> Result<()> {
     println!("projets, tâches, agenda, congés, pointages, rapports, sessions et journal de connexion ;");
     println!("les numérotations repartent à 1.");
     if accounts {
-        println!("Effacé aussi : tous les comptes qui ne sont pas administrateurs.");
+        println!("Effacé aussi : les comptes qui ne sont ni administrateurs ni titulaires d’un coffre-fort.");
     }
     println!("Gardé : les comptes{}, les paramètres, les coffres-forts.", if accounts { " administrateurs" } else { "" });
     println!(

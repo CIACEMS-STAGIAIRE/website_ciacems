@@ -86,10 +86,15 @@ async fn les_essais_sont_effaces(pool: PgPool) {
 #[sqlx::test]
 async fn option_comptes(pool: PgPool) {
     let app = office(pool).await;
+    // A vault holds real secrets: its owner is kept, even without being an administrator.
+    let dg = app.user("dg@ciacems.net", Role::Direction).await;
+    sqlx::query("INSERT INTO vaults (user_id, pass_salt, pass_wrapped, recovery_salt, recovery_wrapped, pin_hash) VALUES ($1, '', '', '', '', '')")
+        .bind(dg).execute(&app.state.pool).await.unwrap();
     let report = reset::wipe(&app.state, true).await.unwrap();
     assert_eq!(report.accounts_deleted, 2);
-    let roles: Vec<String> = sqlx::query_scalar("SELECT role FROM users").fetch_all(&app.state.pool).await.unwrap();
-    assert_eq!(roles, vec!["admin".to_string()]);
+    let roles: Vec<String> = sqlx::query_scalar("SELECT role FROM users ORDER BY role").fetch_all(&app.state.pool).await.unwrap();
+    assert_eq!(roles, vec!["admin".to_string(), "direction".to_string()]);
+    assert_eq!(rows(&app, "vaults").await, 1);
     let detail: String = sqlx::query_scalar("SELECT detail FROM auth_events").fetch_one(&app.state.pool).await.unwrap();
     assert_eq!(detail, "comptes effacés : oui");
 }

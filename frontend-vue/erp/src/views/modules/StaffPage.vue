@@ -152,7 +152,7 @@ async function save() {
           </select>
         </label>
         <label class="field"><span>Poste</span><input v-model.trim="form.job_title" maxlength="120" placeholder="Développeur web, comptable…" /></label>
-        <label class="field"><span>Service</span><input v-model.trim="form.department" maxlength="120" placeholder="Technique, administration…" /></label>
+        <label class="field"><span>Service</span><input v-model.trim="form.department" maxlength="80" placeholder="Technique, administration…" /></label>
         <label class="field"><span>Téléphone</span><input v-model.trim="form.phone" type="tel" maxlength="40" placeholder="+225 …" /></label>
         <label class="field">
           <span>Contrat</span>

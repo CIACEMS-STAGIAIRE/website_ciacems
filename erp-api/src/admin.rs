@@ -255,10 +255,15 @@ pub async fn delete_user(
             labels.join(", ")
         )));
     }
+    // Sick notes and other leave attachments are files: they go with the requests.
+    let leaves: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM leave_requests WHERE user_id = $1").bind(id).fetch_all(&state.pool).await?;
     let mut tx = state.pool.begin().await?;
     sqlx::query("UPDATE users SET created_by = NULL WHERE created_by = $1").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
+    for leave in leaves {
+        let _ = tokio::fs::remove_file(state.config.documents_dir.join("conges").join(leave.to_string())).await;
+    }
     let vault = state.config.documents_dir.join("vault").join(id.to_string());
     if let Err(e) = tokio::fs::remove_dir_all(&vault).await
         && e.kind() != std::io::ErrorKind::NotFound

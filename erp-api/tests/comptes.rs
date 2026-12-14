@@ -60,6 +60,13 @@ async fn email_modifiable(pool: PgPool) {
     assert_eq!(d.call(&d.admin, "PUT", &path, Some(Desk::staff("aya@ciacems.net"))).await.0, 204);
     assert_eq!(d.call(&d.employe, "GET", "/api/auth/me", None).await.0, 200);
 
+    // Another field refused: the address does not change either, nobody is signed out.
+    let mut body = Desk::staff("autre@ciacems.net");
+    body["department"] = json!("x".repeat(81));
+    assert_eq!(d.call(&d.admin, "PUT", &path, Some(body)).await.0, 422);
+    assert_eq!(d.email_of(d.employe_id).await, "aya@ciacems.net");
+    assert_eq!(d.call(&d.employe, "GET", "/api/auth/me", None).await.0, 200);
+
     // New address: normalised, sessions closed, logged.
     let (s, b) = d.call(&d.admin, "PUT", &path, Some(Desk::staff("Nouveau@CIACEMS.net"))).await;
     assert_eq!(s, 204, "{b}");
@@ -114,8 +121,14 @@ async fn suppression_compte_sans_trace(pool: PgPool) {
     let db = &d.app.state.pool;
     sqlx::query("INSERT INTO attendance (id, user_id, day, check_in, ip_in) VALUES (gen_random_uuid(), $1, current_date, now(), '10.0.0.1')")
         .bind(id).execute(db).await.unwrap();
-    sqlx::query("INSERT INTO leave_requests (id, user_id, kind, start_date, end_date, days) VALUES (gen_random_uuid(), $1, 'conge_paye', current_date, current_date, 1)")
-        .bind(id).execute(db).await.unwrap();
+    let leave: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO leave_requests (id, user_id, kind, start_date, end_date, days) VALUES (gen_random_uuid(), $1, 'maladie', current_date, current_date, 1) RETURNING id",
+    )
+    .bind(id).fetch_one(db).await.unwrap();
+    // The sick note, on disk.
+    let note = d.app.state.config.documents_dir.join("conges").join(leave.to_string());
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    std::fs::write(&note, b"%PDF").unwrap();
     sqlx::query("INSERT INTO vaults (user_id, pass_salt, pass_wrapped, recovery_salt, recovery_wrapped, pin_hash) VALUES ($1, '', '', '', '', '')")
         .bind(id).execute(db).await.unwrap();
     let vault = d.app.state.config.documents_dir.join("vault").join(id.to_string());
@@ -135,6 +148,7 @@ async fn suppression_compte_sans_trace(pool: PgPool) {
     assert_eq!(d.count("SELECT count(*) FROM sessions WHERE user_id = $1", id).await, 0);
     assert_eq!(d.count("SELECT count(*) FROM vaults WHERE user_id = $1", id).await, 0);
     assert!(!vault.exists());
+    assert!(!note.exists());
     let (user_id, detail): (Option<uuid::Uuid>, Option<String>) =
         sqlx::query_as("SELECT user_id, detail FROM auth_events WHERE kind = 'user_deleted' AND email = 'aya@ciacems.net'")
             .fetch_one(db).await.unwrap();

@@ -251,7 +251,7 @@ const lastSeen = (d: string | null) =>
           </select>
         </label>
         <label class="field"><span>Poste</span><input v-model.trim="editForm.job_title" maxlength="120" /></label>
-        <label class="field"><span>Service</span><input v-model.trim="editForm.department" maxlength="120" /></label>
+        <label class="field"><span>Service</span><input v-model.trim="editForm.department" maxlength="80" /></label>
         <label class="field"><span>Téléphone</span><input v-model.trim="editForm.phone" type="tel" maxlength="40" /></label>
         <label class="field">
           <span>Contrat</span>

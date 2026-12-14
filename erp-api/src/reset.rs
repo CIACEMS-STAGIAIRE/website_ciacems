@@ -60,6 +60,10 @@ pub const WIPED: &[&str] = &[
     "tasks",
 ];
 
+/// With `--comptes`: the accounts that go (neither administrator nor vault owner).
+const ACCOUNTS_THAT_GO: &str =
+    "SELECT id FROM users u WHERE role <> 'admin' AND NOT EXISTS (SELECT 1 FROM vaults v WHERE v.user_id = u.id)";
+
 /// Folders of the documents directory that survive: backups and vault files.
 const BACKUPS: &str = ".sauvegardes";
 const VAULT: &str = "vault";
@@ -131,9 +135,10 @@ pub async fn wipe(state: &AppState, accounts: bool) -> Result<Report> {
         .context("vidage des tables")?;
     let mut gone: Vec<Uuid> = Vec::new();
     if accounts {
-        gone = sqlx::query_scalar("SELECT id FROM users WHERE role <> 'admin'").fetch_all(&mut *tx).await?;
+        // A vault holds real secrets: its owner stays, administrator or not.
+        gone = sqlx::query_scalar(ACCOUNTS_THAT_GO).fetch_all(&mut *tx).await?;
         sqlx::query("UPDATE users SET created_by = NULL").execute(&mut *tx).await?;
-        sqlx::query("DELETE FROM users WHERE role <> 'admin'").execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM users WHERE id = ANY($1)").bind(&gone).execute(&mut *tx).await?;
     }
     tx.commit().await?;
 
