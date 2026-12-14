@@ -359,17 +359,49 @@ pub async fn create(State(state): State<AppState>, me: CurrentUser, client: Clie
     let (tmp, f, file) = receive_to_tmp(&state, &mut form).await?;
     let result = create_from(&state, &me, &client, &tmp, f, file).await;
     let _ = tokio::fs::remove_file(&tmp).await;
+    Ok((StatusCode::CREATED, Json(json!({ "request": result? }))))
+}
+
+/// A PDF made by the ERP itself (document templates), submitted like an upload.
+pub(crate) struct Generated {
+    pub bytes: Vec<u8>,
+    pub file_name: String,
+    pub title: String,
+    pub note: Option<String>,
+    pub category: &'static str,
+    pub urgent: bool,
+    /// The DG (the first active member of the direction) when not given.
+    pub signer_id: Option<Uuid>,
+}
+
+pub(crate) async fn submit_generated(state: &AppState, me: &CurrentUser, client: &Client, g: Generated) -> AppResult<Request> {
+    let signer_id = match g.signer_id {
+        Some(s) => s,
+        None => sqlx::query_scalar("SELECT id FROM users WHERE is_active AND role = 'direction' ORDER BY created_at LIMIT 1")
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(|| bad("Aucun membre actif de la direction pour signer."))?,
+    };
+    let sha256 = hex::encode(Sha256::digest(&g.bytes));
+    let size = g.bytes.len() as i64;
+    tokio::fs::create_dir_all(dir(state)).await.map_err(|e| AppError::Internal(e.into()))?;
+    let tmp = dir(state).join(format!(".{}.part", Uuid::new_v4()));
+    tokio::fs::write(&tmp, &g.bytes).await.map_err(|e| AppError::Internal(e.into()))?;
+    let bytes = g.bytes;
+    let pages = match tokio::task::spawn_blocking(move || pdfsign::check(&bytes)).await.map_err(|e| AppError::Internal(e.into()))? {
+        Ok(c) => c.pages as i32,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(bad(e));
+        }
+    };
+    let f = Form { title: Some(g.title), note: g.note, category: Some(g.category.into()), signer_id: Some(signer_id), urgent: g.urgent, ..Default::default() };
+    let result = create_from(state, me, client, &tmp, f, Received { file_name: g.file_name, size, sha256, pages }).await;
+    let _ = tokio::fs::remove_file(&tmp).await;
     result
 }
 
-async fn create_from(
-    state: &AppState,
-    me: &CurrentUser,
-    client: &Client,
-    tmp: &std::path::Path,
-    f: Form,
-    file: Received,
-) -> AppResult<(StatusCode, Json<Value>)> {
+async fn create_from(state: &AppState, me: &CurrentUser, client: &Client, tmp: &std::path::Path, f: Form, file: Received) -> AppResult<Request> {
     let fallback = file.file_name.rsplit_once('.').map(|(b, _)| b).unwrap_or(&file.file_name).to_owned();
     let title = match opt_text(f.title, 200, "Le titre")? {
         Some(t) => t,
@@ -423,7 +455,7 @@ async fn create_from(
     event(state, id, me.id, "soumis", note.as_deref(), client, Some(&file.sha256)).await?;
     let r = fetch(state, id).await?;
     tell_signer(state, &r, &me.full_name, false).await?;
-    Ok((StatusCode::CREATED, Json(json!({ "request": r }))))
+    Ok(r)
 }
 
 /// A new version, after a refusal or while still waiting.

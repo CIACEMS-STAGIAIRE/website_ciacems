@@ -89,7 +89,7 @@ async function logout() {
       <section class="main">
         <header class="top">
           <div class="actions">
-            <span class="ibtn" title="Agenda : bientôt disponible"><Icon name="calendar" /></span>
+            <RouterLink v-if="['admin', 'direction', 'assistante'].includes(user.role)" to="/agenda" class="ibtn" title="Agenda du DG" aria-label="Agenda du DG"><Icon name="calendar" /></RouterLink>
             <span class="ibtn" title="Notifications : bientôt disponibles"><Icon name="bell" /></span>
             <div ref="menuRef" class="who">
               <button class="who-btn" type="button" :aria-expanded="menuOpen" aria-haspopup="menu" @click="menuOpen = !menuOpen">
@@ -175,6 +175,8 @@ a.item.on::before {
 .top { position: absolute; right: 4px; top: 4px; z-index: 5; }
 .actions { display: flex; align-items: center; gap: 6px; }
 .ibtn { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; color: var(--ink); opacity: .5; }
+a.ibtn { opacity: .8; }
+a.ibtn:hover { opacity: 1; background: var(--tile); }
 .who { position: relative; margin-left: 10px; }
 .who-btn { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink); }
 .menu {

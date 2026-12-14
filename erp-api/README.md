@@ -59,7 +59,7 @@ Sessions : cookie `__Host-` HttpOnly, Secure, SameSite=Strict ; seul le hash du 
 expiration après 2 h d'inactivité et 12 h au maximum. Toute écriture doit venir de `APP_ORIGIN`.
 Chaque événement de sécurité est journalisé dans la table `auth_events`.
 
-## Modules (lots 2 à 6)
+## Modules (lots 2 à 7)
 
 | Module | Qui y accède |
 |---|---|
@@ -67,6 +67,8 @@ Chaque événement de sécurité est journalisé dans la table `auth_events`.
 | Projets et tâches | direction : tout ; chef de projet : son projet ; les autres : les projets où une tâche leur est assignée (ils peuvent en changer le statut) |
 | Clients | administrateur, direction, assistante |
 | Ventes (`/ventes`) : devis, factures, avoirs | préparation, devis, paiements, référence FNE : administrateur, direction, assistante ; émission des factures et avoirs : direction seule ; paramètres de facturation : administrateur, direction |
+| Agenda du DG (`/agenda`) | création, modification : direction, assistante (sauf les rendez-vous « privés » du DG, qu'elle voit « Occupé (privé) ») ; administrateur : créneaux « Occupé » seulement ; lien d'abonnement iCal : direction |
+| Nouveau document (`/modeles`) : lettre, attestations, ordre de mission | administrateur, direction, assistante |
 | Personnel | lecture : administrateur, direction, assistante ; modification de la fiche et du rôle : administrateur |
 | Pointages | chacun pointe pour soi, au cabinet (réseau du bureau ou position à moins de 50 m) ; la vue de l'équipe est réservée à la direction et à l'assistante |
 | Congés (`/conges`) | chacun demande les siens ; décision, calendrier et soldes : administrateur et direction (voir ci-dessous) ; l'assistante ne voit que les siens |
@@ -130,6 +132,23 @@ reste est toujours téléchargé.
 - PDF A4 généré par le serveur (`GET /sales/{id}/pdf`), en-tête et pied de page tirés des paramètres de facturation.
 - Facture normalisée électronique (FNE) : pas encore connectée à la DGI ; la référence se saisit à la main sur
   chaque facture ou avoir émis. La connexion par API sera une étape suivante.
+
+### Agenda du DG
+
+- Un seul agenda, celui de la direction générale, à l'heure d'Abidjan (UTC). Rendez-vous, réunions, déplacements ;
+  journée entière (`all_day`, dernier jour inclus) ; chevauchements signalés à l'enregistrement, sans blocage.
+- Abonnement en lecture pour le téléphone du DG : `POST /agenda/feed` donne un lien secret
+  `/api/agenda/feed/<jeton>.ics` (90 jours passés, un an à venir). Seul le haché du jeton est gardé ; en créer un
+  nouveau désactive l'ancien.
+
+### Nouveau document (modèles)
+
+- Lettre officielle, attestation de travail, attestation de stage, ordre de mission ; les attestations et l'ordre
+  de mission se pré-remplissent depuis la fiche du personnel.
+- Brouillon modifiable → validé : numéro du registre de départ `001/AAAA/CIACEMS/DG` (lettres), `…/DG/ATT`
+  (attestations), `…/DG/OM` (ordres de mission) ; l'en-tête de l'entreprise est copié, le document ne change plus.
+- PDF A4 sur papier à en-tête (`GET /letters/{id}/pdf`), signé par le gérant par défaut ;
+  `POST /letters/{id}/parapheur` l'envoie à la signature du DG dans le parapheur.
 
 ### Coffre-fort
 
