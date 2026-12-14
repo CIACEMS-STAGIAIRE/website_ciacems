@@ -150,18 +150,24 @@ impl Scanner {
         parse_status(&self.get_text("/eSCL/ScannerStatus").await?)
     }
 
-    /// L'adresse du travail, qui doit rester sur l'imprimante elle-même.
+    /// L'adresse du travail : seul le chemin rapporté par l'imprimante est repris,
+    /// toujours sur l'adresse saisie (elle peut se nommer autrement, ou ajouter `:80`).
     fn job_url(&self, location: &str) -> Result<String> {
-        let url = if location.starts_with('/') {
-            format!("{}{location}", self.base)
-        } else if location.starts_with(&format!("{}/", self.base)) {
-            location.to_string()
-        } else {
+        let location = location.trim();
+        let path = match location.split_once("://") {
+            Some((_, rest)) => rest.find('/').map_or("", |i| &rest[i..]),
+            None => location,
+        };
+        let path = path.trim_matches('/');
+        let clean = path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
+        if path.is_empty() || !clean || path.contains("..") {
             return Err(Error::Protocol(format!(
                 "adresse de travail inattendue ({location})"
             )));
-        };
-        Ok(url.trim_end_matches('/').to_string())
+        }
+        Ok(format!("{}/{path}", self.base))
     }
 
     async fn cancel(&self, job: &str) {
@@ -448,18 +454,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ne_suit_pas_un_autre_hote() {
-        let printer = Printer {
-            location: "http://192.168.1.99/eSCL/ScanJobs/job1".into(),
-            pages: 1,
+    async fn reste_sur_l_adresse_saisie() {
+        // L'imprimante peut se nommer autrement (nom Bonjour, :80, autre adresse) :
+        // seul le chemin est repris, toujours sur l'adresse saisie.
+        for location in [
+            "http://192.168.1.99/eSCL/ScanJobs/job1",
+            "http://HP24FBE3972786.local:80/eSCL/ScanJobs/job1/",
+            "eSCL/ScanJobs/job1",
+        ] {
+            let printer = Printer {
+                location: location.into(),
+                pages: 1,
+                ..Default::default()
+            };
+            let (scanner, shared) = serve(printer).await;
+            assert_eq!(scanner.scan(&PLATEN).await.unwrap().len(), 1, "{location}");
+            assert_eq!(shared.lock().unwrap().next_calls, 2, "{location}");
+        }
+        let (scanner, _) = serve(Printer {
+            location: "".into(),
             ..Default::default()
-        };
-        let (scanner, shared) = serve(printer).await;
+        })
+        .await;
         assert!(matches!(
             scanner.scan(&PLATEN).await,
             Err(Error::Protocol(_))
         ));
-        assert_eq!(shared.lock().unwrap().next_calls, 0);
     }
 
     #[tokio::test]
