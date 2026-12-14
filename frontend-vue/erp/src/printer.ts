@@ -46,6 +46,9 @@ export function inkColors(color: string): string[] {
 const inkNames: Record<string, string> = { 'black ink': 'Noir', 'tri-color ink': 'Couleur', 'color ink': 'Couleur', black: 'Noir' }
 export const inkName = (name: string) => inkNames[name.toLowerCase()] ?? name
 
+/** Niveau négatif : l'imprimante ne le communique pas (la HP du bureau répond -2). */
+export const inkLevel = (level: number) => (level >= 0 ? `${level} %` : 'niveau non communiqué')
+
 const reasons: Record<string, string> = {
   'media-empty': 'Plus de papier',
   'media-needed': 'Plus de papier',

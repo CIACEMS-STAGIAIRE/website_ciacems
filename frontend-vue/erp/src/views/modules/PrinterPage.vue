@@ -4,7 +4,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import { fmtSize } from '../../labels'
-import { inkColors, inkName, loadAddress, openPrint, reasonsText, saveAddress, type PrinterInfo } from '../../printer'
+import { inkColors, inkLevel, inkName, loadAddress, openPrint, reasonsText, saveAddress, type PrinterInfo } from '../../printer'
 import { desktopInvoke } from '../../scanner'
 import '../app/workspace.css'
 import './modules.css'
@@ -98,7 +98,7 @@ onMounted(verify)
             <li v-for="ink in info.inks" :key="ink.name">
               <span>{{ inkName(ink.name) }}</span>
               <span class="pr-bar"><i :style="{ width: `${Math.max(ink.level, 0)}%`, background: `linear-gradient(90deg, ${inkColors(ink.color).join(', ')})` }" /></span>
-              <b>{{ ink.level >= 0 ? `${ink.level} %` : '?' }}</b>
+              <b>{{ inkLevel(ink.level) }}</b>
             </li>
           </ul>
           <p class="pr-muted">
@@ -143,7 +143,7 @@ onMounted(verify)
 .pr-address { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 16px; }
 .pr-address .field { flex: 1; }
 .pr-inks { list-style: none; display: grid; gap: 10px; margin: 6px 0 16px; }
-.pr-inks li { display: grid; grid-template-columns: 80px 1fr 48px; gap: 12px; align-items: center; font-size: 14.5px; }
+.pr-inks li { display: grid; grid-template-columns: 80px 1fr minmax(48px, auto); gap: 12px; align-items: center; font-size: 14.5px; }
 .pr-inks b { text-align: right; font-weight: 600; }
 .pr-bar { height: 12px; border-radius: 999px; background: var(--tile); overflow: hidden; }
 .pr-bar i { display: block; height: 100%; border-radius: 999px; }
