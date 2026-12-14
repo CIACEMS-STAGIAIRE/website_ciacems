@@ -12,7 +12,13 @@ export interface NavItem {
 export function navFor(role: Role): { title: string; items: NavItem[] }[] {
   const account: NavItem = { label: 'Mon compte', icon: 'user', to: '/mon-compte' }
   if (role === 'admin' || role === 'direction') {
-    const admin: NavItem[] = role === 'admin' ? [{ label: 'Comptes', icon: 'key', to: '/comptes' }] : []
+    const admin: NavItem[] =
+      role === 'admin'
+        ? [
+            { label: 'Comptes', icon: 'key', to: '/comptes' },
+            { label: 'Paramètres des dépenses', icon: 'invoice', to: '/depenses/parametres' },
+          ]
+        : []
     return [
       {
         title: 'Pilotage',
@@ -24,6 +30,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Mes tâches', icon: 'check', to: '/mes-taches' },
           { label: 'Clients', icon: 'briefcase', to: '/clients' },
           { label: 'Ventes', icon: 'invoice', to: '/ventes' },
+          ...(role === 'direction' ? [{ label: 'Dépenses', icon: 'invoice' as const, to: '/depenses' }] : []),
           { label: 'Personnel', icon: 'users', to: '/personnel' },
           { label: 'Pointages', icon: 'clock', to: '/pointages' },
           { label: 'Rapports', icon: 'note', to: '/rapports' },
@@ -60,6 +67,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Agenda du DG', icon: 'calendar', to: '/agenda' },
           { label: 'Clients', icon: 'briefcase', to: '/clients' },
           { label: 'Devis et factures', icon: 'invoice', to: '/ventes' },
+          { label: 'Dépenses', icon: 'invoice', to: '/depenses' },
           { label: 'Personnel', icon: 'users', to: '/personnel' },
           { label: 'Pointages', icon: 'clock', to: '/pointages' },
           { label: 'Mes tâches', icon: 'check', to: '/mes-taches' },

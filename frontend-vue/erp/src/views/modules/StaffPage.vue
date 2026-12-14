@@ -20,6 +20,7 @@ interface Staff {
   contract: string | null
   start_date: string | null
   end_date: string | null
+  initials: string | null
   open_tasks: number
   checked_in_at: string | null
   checked_out_at: string | null
@@ -65,12 +66,12 @@ const open = ref(false)
 const editing = ref<Staff | null>(null)
 const saving = ref(false)
 const formError = ref('')
-const form = ref({ full_name: '', role: 'employe' as Role, job_title: '', department: '', phone: '', contract: '', start_date: '', end_date: '' })
+const form = ref({ full_name: '', role: 'employe' as Role, job_title: '', department: '', phone: '', contract: '', start_date: '', end_date: '', initials: '' })
 function edit(s: Staff) {
   editing.value = s
   form.value = {
     full_name: s.full_name, role: s.role, job_title: s.job_title ?? '', department: s.department ?? '', phone: s.phone ?? '',
-    contract: s.contract ?? '', start_date: s.start_date ?? '', end_date: s.end_date ?? '',
+    contract: s.contract ?? '', start_date: s.start_date ?? '', end_date: s.end_date ?? '', initials: s.initials ?? '',
   }
   formError.value = ''
   open.value = true
@@ -159,6 +160,10 @@ async function save() {
         </label>
         <label class="field"><span>Date d’entrée</span><input v-model="form.start_date" type="date" /></label>
         <label class="field"><span>Date de fin (CDD, stage)</span><input v-model="form.end_date" type="date" /></label>
+        <label class="field">
+          <span>Initiales <em>(numéros des ordres de dépense)</em></span>
+          <input v-model.trim="form.initials" maxlength="4" placeholder="MK" style="text-transform: uppercase" @blur="form.initials = form.initials.toUpperCase()" />
+        </label>
         <p v-if="formError" class="notice error full" role="alert">{{ formError }}</p>
         <div class="form-actions full">
           <button class="btn ghost" type="button" @click="open = false">Annuler</button>
