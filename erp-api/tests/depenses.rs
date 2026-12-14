@@ -536,3 +536,102 @@ impl Office {
         unimplemented!()
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// Task 4: the PDF.
+
+impl Office {
+    async fn pdf(&self, order: &str) -> (usize, String) {
+        let (s, h, body) = self.app.raw("GET", &format!("/api/depenses/{order}/pdf"), None, vec![], &self.assistante).await;
+        assert_eq!(s.as_u16(), 200);
+        assert_eq!(h["content-type"], "application/pdf");
+        let doc = lopdf::Document::load_mem(&body).expect("a valid PDF");
+        let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+        let text = doc.extract_text(&pages).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        (pages.len(), text)
+    }
+    async fn draft_with(&self, lines: Value) -> String {
+        let mut body = self.body().await;
+        body["lines"] = lines;
+        let (s, b) = self.call(&self.assistante, "POST", "/api/depenses", Some(body)).await;
+        assert_eq!(s, 201, "{b}");
+        id(&b["order"])
+    }
+}
+
+#[sqlx::test]
+async fn pdf_du_brouillon(pool: PgPool) {
+    let o = office(pool).await;
+    let d = id(&o.draft().await);
+    o.attach(&d, "facture-orange.pdf", PDF).await;
+    let (_, text) = o.pdf(&d).await;
+    for want in [
+        "ORDRE DE DÉPENSE",
+        "BROUILLON",
+        "Abidjan, le 10 mars 2027",
+        "Objet : Dépenses de fonctionnement mars",
+        "Bénéficiaire : Orange CI et DGI",
+        "Tingrela",
+        "150 000",
+        "cent cinquante mille francs CFA",
+        "Mode de paiement prévu : Espèces",
+        "facture-orange.pdf",
+        "Préparé par : Test Personne",
+        "Le Directeur Général",
+    ] {
+        assert!(text.contains(want), "« {want} » absent de : {text}");
+    }
+    assert!(!text.contains("Avancé par"));
+}
+
+#[sqlx::test]
+async fn total_en_lettres(pool: PgPool) {
+    let o = office(pool).await;
+    let line = o.body().await["lines"][0].clone();
+    let mut big = line.clone();
+    big["amount"] = json!(999_999_999_999i64);
+    let d = o.draft_with(json!([big])).await;
+    let (_, text) = o.pdf(&d).await;
+    let words = erp_api::modules::sales::money::in_words(999_999_999_999);
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.contains(&words), "« {words} » absent de : {text}");
+    assert!(text.contains("999 999 999 999"));
+}
+
+#[sqlx::test]
+async fn pdf_sur_plusieurs_pages(pool: PgPool) {
+    let o = office(pool).await;
+    let line = o.body().await["lines"][0].clone();
+    let lines: Vec<Value> = (1..=30)
+        .map(|n| {
+            let mut l = line.clone();
+            l["label"] = json!(format!("Fourniture numéro {n} avec un libellé assez long pour remplir la colonne"));
+            l
+        })
+        .collect();
+    let d = o.draft_with(json!(lines)).await;
+    let (pages, text) = o.pdf(&d).await;
+    assert!(pages >= 2, "{pages} page(s)");
+    assert!(text.contains("Fourniture numéro 30"));
+}
+
+#[sqlx::test]
+async fn pdf_interdit_a_l_admin(pool: PgPool) {
+    let o = office(pool).await;
+    let d = id(&o.draft().await);
+    let (s, _, _) = o.app.raw("GET", &format!("/api/depenses/{d}/pdf"), None, vec![], &o.admin).await;
+    assert_eq!(s.as_u16(), 403);
+}
+
+#[sqlx::test]
+#[ignore = "écrit un PDF d'exemple pour un contrôle visuel"]
+async fn exemple_visuel(pool: PgPool) {
+    let o = office(pool).await;
+    let mut body = o.body().await;
+    body["advanced_by"] = json!(o.assistante_id);
+    let (_, b) = o.call(&o.assistante, "POST", "/api/depenses", Some(body)).await;
+    let d = id(&b["order"]);
+    o.attach(&d, "facture-orange-mars.pdf", PDF).await;
+    let (_, _, bytes) = o.app.raw("GET", &format!("/api/depenses/{d}/pdf"), None, vec![], &o.assistante).await;
+    std::fs::write(std::env::var("OD_SAMPLE").unwrap(), bytes).unwrap();
+}

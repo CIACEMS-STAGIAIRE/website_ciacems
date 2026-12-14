@@ -4,7 +4,8 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,7 +17,7 @@ use super::{ROLES_READ, ROLES_WRITE};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    modules::{one_of, req_text, require_roles},
+    modules::{leaves, one_of, req_text, require_roles, sales::settings},
     state::AppState,
 };
 
@@ -395,4 +396,71 @@ pub async fn delete(
         let _ = tokio::fs::remove_file(super::attachments_dir(&state).join(f.to_string())).await;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The PDF: numbered once sent, « BROUILLON » before. Printed by whoever prepared the order.
+pub(crate) async fn render(state: &AppState, o: &Order) -> AppResult<Vec<u8>> {
+    let company = settings::load(state).await?;
+    let lines: Vec<(String, String, i64)> = lines(state, o.id)
+        .await?
+        .into_iter()
+        .map(|l| (l.label, l.structure, l.amount))
+        .collect();
+    let files: Vec<String> = attachments(state, o.id)
+        .await?
+        .into_iter()
+        .map(|a| a.file_name)
+        .collect();
+    let o = o.clone();
+    let date = o
+        .numbered_on
+        .unwrap_or_else(|| leaves::today(&state.config));
+    let bytes = tokio::task::spawn_blocking(move || {
+        super::pdf::render(&super::pdf::OrderPdf {
+            number: o.number.as_deref(),
+            date,
+            subject: &o.subject,
+            beneficiary: &o.beneficiary,
+            payment_mode: &o.payment_mode,
+            advanced_by: o.advanced_by_name.as_deref(),
+            lines: &lines,
+            total: o.total,
+            attachments: &files,
+            prepared_by: o.created_by_name.as_deref().unwrap_or(""),
+            company: &company,
+        })
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    Ok(bytes)
+}
+
+pub(crate) fn file_name(o: &Order) -> String {
+    match &o.number {
+        Some(n) => format!("OD-{}.pdf", n.replace('/', "-")),
+        None => "OD-brouillon.pdf".into(),
+    }
+}
+
+pub async fn pdf(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Response> {
+    require_roles(&me, ROLES_READ)?;
+    let o = fetch(&state, id).await?;
+    let bytes = render(&state, &o).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{}\"", file_name(&o)),
+            ),
+            (header::CACHE_CONTROL, "private, no-store".to_owned()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ],
+        bytes,
+    )
+        .into_response())
 }

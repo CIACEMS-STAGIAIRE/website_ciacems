@@ -94,6 +94,7 @@ pub fn build_router(state: AppState) -> Router {
             post(depenses::attachments::upload).layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
         )
         .route("/depenses/{id}/pieces/{pid}", get(depenses::attachments::open).delete(depenses::attachments::remove))
+        .route("/depenses/{id}/pdf", get(depenses::orders::pdf))
         .route("/depenses/parametres", get(depenses::settings::get))
         .route("/depenses/numero", put(depenses::settings::set_next_number))
         .route("/depenses/structures", post(depenses::settings::add_structure))

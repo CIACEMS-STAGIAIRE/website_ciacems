@@ -4,6 +4,7 @@
 
 pub mod attachments;
 pub mod orders;
+pub mod pdf;
 pub mod settings;
 
 use crate::{state::AppState, users::Role};
