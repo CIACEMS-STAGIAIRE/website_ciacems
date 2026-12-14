@@ -220,3 +220,28 @@ async fn writes_from_another_origin_are_refused(pool: PgPool) {
     let res = app.router.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test]
+async fn link_tells_its_account_without_using_it(pool: PgPool) {
+    let app = App::new(pool, |_| {});
+    app.user("awa@ciacems.net", Role::Assistante).await;
+    app.call("POST", "/api/auth/password/forgot", Some(json!({"email": "awa@ciacems.net"})), "", "10.0.5.1").await;
+    let mail = app.last_email_to("awa@ciacems.net");
+    let token = mail.body.split("#token=").nth(1).unwrap().split_whitespace().next().unwrap().to_owned();
+
+    // The page needs the account email so the browser files the new password under it.
+    let info = app.call("POST", "/api/auth/password/token", Some(json!({"token": token})), "", "10.0.5.1").await;
+    assert_eq!(info.status, StatusCode::OK);
+    assert_eq!(info.body["email"], "awa@ciacems.net");
+
+    // Asking does not use the link up.
+    let ok = app.call("POST", "/api/auth/password/set", Some(json!({"token": token, "password": "Nouveau-Mot-De-Passe-77"})), "", "10.0.5.1").await;
+    assert_eq!(ok.status, StatusCode::OK);
+
+    // A used or unknown link tells nothing.
+    let used = app.call("POST", "/api/auth/password/token", Some(json!({"token": token})), "", "10.0.5.1").await;
+    assert_eq!(used.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(used.body.get("email").is_none());
+    let unknown = app.call("POST", "/api/auth/password/token", Some(json!({"token": "inconnu"})), "", "10.0.5.1").await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
+}

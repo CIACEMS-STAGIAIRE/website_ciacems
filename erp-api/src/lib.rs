@@ -36,6 +36,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/auth/logout", post(h::logout))
         .route("/auth/me", get(h::me))
         .route("/auth/password/forgot", post(h::forgot_password))
+        .route("/auth/password/token", post(h::token_info))
         .route("/auth/password/set", post(h::set_password))
         .route("/auth/password/change", post(h::change_password))
         .route("/admin/users", get(admin::list_users).post(admin::create_user))

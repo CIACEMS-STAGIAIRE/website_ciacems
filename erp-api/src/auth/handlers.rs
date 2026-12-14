@@ -379,6 +379,29 @@ pub struct SetPasswordBody {
 }
 
 /// Sets the password from an invitation or reset link. Every session is closed.
+#[derive(Deserialize)]
+pub struct TokenBody {
+    pub token: String,
+}
+
+/// Account email of a still-valid link, without using it: the page shows it and the browser
+/// files the new password under it. Same rate limit as setting the password.
+pub async fn token_info(State(state): State<AppState>, client: Client, Json(body): Json<TokenBody>) -> AppResult<Json<Value>> {
+    state
+        .limiter
+        .hit("reset_ip", &client.ip.to_string(), state.config.limits.reset_per_ip_per_15min, 15 * MINUTE)
+        .await?;
+    let email: Option<String> = sqlx::query_scalar(
+        "SELECT u.email FROM password_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() AND u.is_active",
+    )
+    .bind(crypto::token_hash(body.token.trim()))
+    .fetch_optional(&state.pool)
+    .await?;
+    let email = email.ok_or_else(|| AppError::BadRequest("Ce lien n'est plus valable. Demandez-en un nouveau.".into()))?;
+    Ok(Json(json!({ "email": email })))
+}
+
 pub async fn set_password(
     State(state): State<AppState>,
     client: Client,

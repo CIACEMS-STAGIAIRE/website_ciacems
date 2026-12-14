@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type User } from '../../api'
+import { rememberPassword } from '../../credentials'
 import { homeFor, setUser } from '../../session'
 import './form.css'
 
@@ -40,6 +41,8 @@ async function submitPassword() {
   try {
     const r = await api<{ email: string }>('/auth/login', { body: { email: email.value, password: password.value } })
     maskedEmail.value = r.email
+    // Mot de passe accepté : on propose de l'enregistrer avant de passer à l'étape du code.
+    void rememberPassword(email.value, password.value)
     password.value = ''
     step.value = 'code'
     startCooldown(60)
@@ -108,18 +111,18 @@ function backToPassword(reason = '') {
 </script>
 
 <template>
-  <form v-if="step === 'password'" class="auth-form" novalidate @submit.prevent="submitPassword">
+  <form v-if="step === 'password'" id="connexion" class="auth-form" method="post" action="/connexion" novalidate @submit.prevent="submitPassword">
     <span class="step" aria-hidden="true"><i class="on" /><i /> Étape 1 sur 2</span>
     <h1>Bon retour parmi nous</h1>
     <p class="lead">Connectez-vous avec votre adresse email professionnelle.</p>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
     <label class="field">
       <span>Adresse email</span>
-      <input v-model.trim="email" type="email" autocomplete="username" placeholder="prenom.nom@ciacems.net" required autofocus />
+      <input id="email" v-model.trim="email" name="email" type="email" autocomplete="username" placeholder="prenom.nom@ciacems.net" required autofocus />
     </label>
     <label class="field">
       <span>Mot de passe</span>
-      <input v-model="password" type="password" autocomplete="current-password" required />
+      <input id="password" v-model="password" name="password" type="password" autocomplete="current-password" required />
     </label>
     <div class="row">
       <RouterLink to="/mot-de-passe-oublie">Mot de passe oublié&nbsp;?</RouterLink>
@@ -139,6 +142,7 @@ function backToPassword(reason = '') {
       <span class="sr">Code à 6 chiffres</span>
       <input
         ref="codeInput"
+        name="code"
         :value="code"
         inputmode="numeric"
         autocomplete="one-time-code"

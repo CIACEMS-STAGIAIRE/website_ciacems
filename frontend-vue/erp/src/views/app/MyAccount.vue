@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { api, ApiError, roleLabels } from '../../api'
+import { rememberPassword } from '../../credentials'
 import { currentUser } from '../../session'
 import PasswordRules from '../PasswordRules.vue'
 import SecurityCard from '../../components/SecurityCard.vue'
@@ -22,6 +23,7 @@ async function submit() {
       body: { current_password: current.value, new_password: next.value },
     })
     done.value = r.message
+    void rememberPassword(currentUser.value!.email, next.value, currentUser.value!.full_name)
     current.value = next.value = confirm.value = ''
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : 'Une erreur est survenue.'
@@ -43,18 +45,20 @@ async function submit() {
       <p class="hint">Vos autres sessions (téléphone, autre ordinateur) seront fermées. Un email de confirmation vous sera envoyé.</p>
       <p v-if="done" class="notice ok" role="status">{{ done }}</p>
       <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <!-- Identifiant du compte, caché : le navigateur range le nouveau mot de passe sous ce compte. -->
+      <input name="email" type="email" autocomplete="username" :value="currentUser!.email" readonly hidden />
       <label class="field">
         <span>Mot de passe actuel</span>
-        <input v-model="current" type="password" autocomplete="current-password" required />
+        <input id="current-password" v-model="current" name="current-password" type="password" autocomplete="current-password" required />
       </label>
       <label class="field">
         <span>Nouveau mot de passe</span>
-        <input v-model="next" type="password" autocomplete="new-password" required />
+        <input id="new-password" v-model="next" name="new-password" type="password" autocomplete="new-password" required />
       </label>
       <PasswordRules :password="next" />
       <label class="field">
         <span>Confirmez le nouveau mot de passe</span>
-        <input v-model="confirm" type="password" autocomplete="new-password" required />
+        <input id="confirm-password" v-model="confirm" name="confirm-password" type="password" autocomplete="new-password" required />
         <small v-if="mismatch" style="color: var(--danger)">Les deux mots de passe ne sont pas identiques.</small>
       </label>
       <button class="btn" type="submit" :disabled="busy || !current || !next || next !== confirm">
