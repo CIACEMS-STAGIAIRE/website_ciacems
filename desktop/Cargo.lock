@@ -2335,6 +2335,7 @@ dependencies = [
 name = "pdfpage"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "escl",
  "ipp",
  "pdfium-render",

@@ -74,6 +74,12 @@ impl Printer {
         Ok(Self::at(format!("{}:631", escl::base_url(address)?)))
     }
 
+    /// Sans contrôle d'adresse : seulement pour les imprimantes simulées des tests.
+    #[doc(hidden)]
+    pub fn unchecked(origin: String) -> Self {
+        Self::at(origin)
+    }
+
     fn at(origin: String) -> Self {
         let http = reqwest::Client::builder()
             .no_proxy()
@@ -248,6 +254,25 @@ impl Printer {
                 "Cette imprimante n'accepte pas ce document directement : ouvrez-le et imprimez avec Ctrl+P.".into(),
             ));
         }
+        self.job(&info, format, document, Some(options.copies), options)
+            .await
+    }
+
+    /// Envoie un flux PWG Raster déjà prêt, exemplaires compris (assemblés dans le flux).
+    pub async fn print_raster(&self, stream: &[u8], options: &PrintOptions) -> Result<i32> {
+        let info = self.info().await?;
+        self.job(&info, "image/pwg-raster", stream, None, options)
+            .await
+    }
+
+    async fn job(
+        &self,
+        info: &PrinterInfo,
+        format: &str,
+        document: &[u8],
+        copies: Option<u32>,
+        options: &PrintOptions,
+    ) -> Result<i32> {
         if options.duplex && !info.duplex {
             return Err(Error::Unsupported(
                 "Cette imprimante n'imprime pas en recto verso.".into(),
@@ -272,7 +297,10 @@ impl Printer {
                 Attr::text(wire::MIME, "document-format", format),
             ],
         );
-        let mut job = vec![Attr::int(wire::INTEGER, "copies", options.copies as i32)];
+        let mut job: Vec<Attr> = copies
+            .map(|n| Attr::int(wire::INTEGER, "copies", n as i32))
+            .into_iter()
+            .collect();
         // Envoyé dès que l'imprimante connaît le mot : sans lui, la HP imprime en « auto », donc en couleur.
         let mode = info.color_keyword(options.color);
         if info.color_modes.iter().any(|m| m == mode) || (info.color_modes.is_empty() && info.color)
@@ -676,6 +704,35 @@ mod tests {
         printer.print(PDF, &opts).await.unwrap();
         let m = shared.lock().unwrap();
         let job = m.received.iter().find(|r| r.code == 0x0002).unwrap();
+        assert_eq!(
+            job.attr(JOB, "print-color-mode").unwrap().strings(),
+            vec!["auto"]
+        );
+    }
+
+    #[tokio::test]
+    async fn envoi_pwg_raster() {
+        let (printer, shared) = serve(Mock {
+            formats: HP_FORMATS.to_vec(),
+            color_modes: vec!["auto", "auto-monochrome", "monochrome"],
+            ..Default::default()
+        })
+        .await;
+        let stream = b"RaS2 pages".to_vec();
+        let opts = PrintOptions {
+            color: true,
+            ..options()
+        };
+        assert_eq!(printer.print_raster(&stream, &opts).await.unwrap(), 42);
+        let m = shared.lock().unwrap();
+        let job = m.received.iter().find(|r| r.code == 0x0002).unwrap();
+        assert_eq!(job.data, stream);
+        assert_eq!(
+            job.attr(OPERATION, "document-format").unwrap().strings(),
+            vec!["image/pwg-raster"]
+        );
+        // Les exemplaires sont déjà dans le flux, assemblés.
+        assert!(job.attr(JOB, "copies").is_none());
         assert_eq!(
             job.attr(JOB, "print-color-mode").unwrap().strings(),
             vec!["auto"]

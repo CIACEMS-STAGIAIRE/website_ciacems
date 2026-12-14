@@ -68,6 +68,11 @@ pub fn encode_page(sheet: &Sheet, total_pages: u32) -> Vec<u8> {
     out
 }
 
+/// Le nombre total de pages du flux, connu seulement une fois toutes les pages rendues.
+pub fn set_total_pages(page: &mut [u8], total: u32) {
+    put_u32(page, 452, total);
+}
+
 /// Paquets : 0..=127 → le pixel suivant répété n+1 fois ; 129..=255 → 257−n pixels tels quels.
 fn encode_line(out: &mut Vec<u8>, line: &[u8], bpp: usize) {
     let px: Vec<&[u8]> = line.chunks(bpp).collect();
@@ -250,6 +255,15 @@ mod tests {
         let s = sheet(10, 300, true, |_, _| [255; 3]);
         let page = encode_page(&s, 1);
         assert_eq!(page[HEADER], 255, "premier groupe : 256 lignes");
+        assert_eq!(decode(&page), s);
+    }
+
+    #[test]
+    fn total_des_pages_corrige_apres_coup() {
+        let s = sheet(4, 2, true, |_, _| [0; 3]);
+        let mut page = encode_page(&s, 0);
+        set_total_pages(&mut page, 6);
+        assert_eq!(u32_at(&page, 452), 6);
         assert_eq!(decode(&page), s);
     }
 }

@@ -100,6 +100,10 @@ fn gris_un_octet_par_pixel() {
     assert!(s.gray);
     assert_eq!(s.pixels.len(), (SHEET_W * SHEET_H) as usize);
     assert_eq!(s.pixels[0], 255);
+    // Le rouge (202, 30, 28) devient un gris sombre, pas du blanc.
+    let p = fit(288.0, 432.0);
+    let c = px(s, p.x + p.w / 2, p.y + p.h / 2)[0];
+    assert!((40..=120).contains(&c), "{c}");
 }
 
 #[test]

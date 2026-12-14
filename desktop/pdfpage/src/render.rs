@@ -88,11 +88,9 @@ impl Renderer {
             let p = fit(page.width().value, page.height().value);
             let mut config = PdfRenderConfig::new()
                 .set_fixed_size(p.w as i32, p.h as i32)
-                .set_format(if gray {
-                    PdfBitmapFormat::Gray
-                } else {
-                    PdfBitmapFormat::BGR
-                })
+                // Toujours en couleur : le rendu Pdfium en niveaux de gris sort blanc pour les images
+                // (constaté avec chromium/8179) ; le gris est calculé ensuite, au collage.
+                .set_format(PdfBitmapFormat::BGR)
                 // Ordre inversé (défaut de pdfium-render, fixé ici) : les pixels sortent en R, V, B.
                 .set_reverse_byte_order(true)
                 .set_clear_color(PdfColor::WHITE)
@@ -108,7 +106,8 @@ impl Renderer {
     }
 }
 
-/// Copie le rendu (RGB ou gris, lignes éventuellement bourrées) au centre d'une feuille blanche, en RGB.
+/// Copie le rendu (RGB, lignes éventuellement bourrées) au centre d'une feuille blanche,
+/// en RGB ou en gris (luminance Rec. 601).
 fn paste(bitmap: &PdfBitmap, p: &Placement, gray: bool) -> Sheet {
     let bpp = if gray { 1 } else { 3 };
     let (bw, bh) = (bitmap.width().max(0) as u32, bitmap.height().max(0) as u32);
@@ -120,10 +119,17 @@ fn paste(bitmap: &PdfBitmap, p: &Placement, gray: bool) -> Sheet {
     let y0 = p.y + p.h.saturating_sub(h) / 2;
     let (x0, y0) = (x0.min(SHEET_W - w), y0.min(SHEET_H - h));
     for y in 0..h as usize {
-        let src = &raw[y * stride..y * stride + w as usize * bpp];
+        let src = &raw[y * stride..y * stride + w as usize * 3];
         let at = ((y0 as usize + y) * SHEET_W as usize + x0 as usize) * bpp;
         let dst = &mut pixels[at..at + w as usize * bpp];
-        dst.copy_from_slice(src);
+        if gray {
+            for (d, s) in dst.iter_mut().zip(src.chunks_exact(3)) {
+                let l = 299 * s[0] as u32 + 587 * s[1] as u32 + 114 * s[2] as u32;
+                *d = ((l + 500) / 1000) as u8;
+            }
+        } else {
+            dst.copy_from_slice(src);
+        }
     }
     Sheet {
         width: SHEET_W,
