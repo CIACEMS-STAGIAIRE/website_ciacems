@@ -27,9 +27,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
+      # Pdfium (moteur PDF de Chrome) pour les tests du rendu des pages : version figée, empreinte vérifiée.
+      - name: Pdfium (Linux)
+        run: |
+          curl -fsSL -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-linux-x64.tgz
+          echo "b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b  pdfium.tgz" | sha256sum -c -
+          mkdir -p pdfium && tar -xzf pdfium.tgz -C pdfium && rm pdfium.tgz
+          echo "PDFIUM_DIR=$GITHUB_WORKSPACE/desktop/pdfium/lib" >> "$GITHUB_ENV"
       # Les clients eSCL et IPP se testent seuls, contre des imprimantes simulées ; pas besoin de WebKit.
-      - run: cargo test -p escl -p ipp --locked
-      - run: cargo clippy -p escl -p ipp --all-targets --locked -- -D warnings
+      - run: cargo test -p escl -p ipp -p pdfpage --locked
+      - run: cargo clippy -p escl -p ipp -p pdfpage --all-targets --locked -- -D warnings
 
   windows:
     needs: tests
