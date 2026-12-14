@@ -1,6 +1,7 @@
 //! Bout en bout contre une imprimante simulée qui se décrit comme la HP du bureau.
 
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -11,7 +12,7 @@ use axum::routing::post;
 use escl::{Page, to_pdf};
 use ipp::wire::*;
 use ipp::{Message, PrintOptions, Printer};
-use pdfpage::Renderer;
+use pdfpage::{Progress, Renderer, Step};
 
 const HP_FORMATS: [&str; 6] = [
     "application/vnd.hp-PCL",
@@ -107,6 +108,12 @@ fn renderer() -> escl::Result<Arc<Renderer>> {
 const RGB: &[u8] = include_bytes!("../../escl/tests/fixtures/rgb-40x60.jpg");
 const GRAY: &[u8] = include_bytes!("../../escl/tests/fixtures/gray-30x20.jpg");
 
+static NO_CANCEL: AtomicBool = AtomicBool::new(false);
+static QUIET: LazyLock<Progress<'static>> = LazyLock::new(|| Progress {
+    cancel: &NO_CANCEL,
+    on_step: &|_| {},
+});
+
 fn options(copies: u32, color: bool) -> PrintOptions {
     PrintOptions {
         copies,
@@ -167,7 +174,7 @@ fn pages(stream: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn pdf_converti_en_pwg() {
     let (printer, shared) = serve(false).await;
     let pdf = to_pdf(&[Page {
@@ -176,7 +183,7 @@ async fn pdf_converti_en_pwg() {
     }])
     .unwrap();
     assert_eq!(
-        pdfpage::print(&printer, renderer, pdf, &options(1, true))
+        pdfpage::print(&printer, renderer, &pdf, &options(1, true), &QUIET)
             .await
             .unwrap(),
         7
@@ -198,7 +205,7 @@ async fn pdf_converti_en_pwg() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn exemplaires_assembles() {
     let (printer, shared) = serve(false).await;
     let pdf = to_pdf(&[
@@ -212,7 +219,7 @@ async fn exemplaires_assembles() {
         },
     ])
     .unwrap();
-    pdfpage::print(&printer, renderer, pdf, &options(2, false))
+    pdfpage::print(&printer, renderer, &pdf, &options(2, false), &QUIET)
         .await
         .unwrap();
     let job = job(&shared);
@@ -230,7 +237,7 @@ async fn exemplaires_assembles() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn pdf_accepte_envoye_tel_quel() {
     let (printer, shared) = serve(true).await;
     let pdf = to_pdf(&[Page {
@@ -243,7 +250,7 @@ async fn pdf_accepte_envoye_tel_quel() {
         called.store(true, Ordering::SeqCst);
         renderer()
     };
-    pdfpage::print(&printer, r, pdf.clone(), &options(2, false))
+    pdfpage::print(&printer, r, &pdf, &options(2, false), &QUIET)
         .await
         .unwrap();
     assert!(!called.load(Ordering::SeqCst), "moteur chargé pour rien");
@@ -256,7 +263,7 @@ async fn pdf_accepte_envoye_tel_quel() {
     assert_eq!(job.attr(JOB, "copies").unwrap().ints(), vec![2]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn jpeg_inchange() {
     let (printer, shared) = serve(false).await;
     let called = AtomicBool::new(false);
@@ -264,7 +271,7 @@ async fn jpeg_inchange() {
         called.store(true, Ordering::SeqCst);
         renderer()
     };
-    pdfpage::print(&printer, r, RGB.to_vec(), &options(1, true))
+    pdfpage::print(&printer, r, RGB, &options(1, true), &QUIET)
         .await
         .unwrap();
     assert!(!called.load(Ordering::SeqCst));
@@ -274,5 +281,90 @@ async fn jpeg_inchange() {
             .unwrap()
             .strings(),
         vec!["image/jpeg"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn progression_par_page() {
+    let (printer, _) = serve(false).await;
+    let pdf = to_pdf(&[
+        Page {
+            jpeg: RGB.to_vec(),
+            dpi: 10,
+        },
+        Page {
+            jpeg: GRAY.to_vec(),
+            dpi: 10,
+        },
+    ])
+    .unwrap();
+    let steps = Mutex::new(vec![]);
+    let cancel = AtomicBool::new(false);
+    let record = |s: Step| steps.lock().unwrap().push(s);
+    let progress = Progress {
+        cancel: &cancel,
+        on_step: &record,
+    };
+    pdfpage::print(&printer, renderer, &pdf, &options(1, false), &progress)
+        .await
+        .unwrap();
+    assert_eq!(
+        *steps.lock().unwrap(),
+        vec![
+            Step::Pages { fait: 1, total: 2 },
+            Step::Pages { fait: 2, total: 2 },
+            Step::Envoi
+        ]
+    );
+    // Sans conversion : seulement l'envoi.
+    let steps = Mutex::new(vec![]);
+    let record = |s: Step| steps.lock().unwrap().push(s);
+    let progress = Progress {
+        cancel: &cancel,
+        on_step: &record,
+    };
+    pdfpage::print(&printer, renderer, RGB, &options(1, false), &progress)
+        .await
+        .unwrap();
+    assert_eq!(*steps.lock().unwrap(), vec![Step::Envoi]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn annulation_avant_envoi() {
+    let (printer, shared) = serve(false).await;
+    let pdf = to_pdf(&[
+        Page {
+            jpeg: RGB.to_vec(),
+            dpi: 10,
+        },
+        Page {
+            jpeg: GRAY.to_vec(),
+            dpi: 10,
+        },
+    ])
+    .unwrap();
+    let cancel = AtomicBool::new(false);
+    // L'utilisateur annule pendant la préparation de la première page.
+    let on_step = |s: Step| {
+        if s == (Step::Pages { fait: 1, total: 2 }) {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    };
+    let progress = Progress {
+        cancel: &cancel,
+        on_step: &on_step,
+    };
+    let err = pdfpage::print(&printer, renderer, &pdf, &options(1, false), &progress)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, escl::Error::Cancelled), "{err:?}");
+    assert!(
+        shared
+            .lock()
+            .unwrap()
+            .received
+            .iter()
+            .all(|r| r.code != 0x0002),
+        "rien d'envoyé"
     );
 }

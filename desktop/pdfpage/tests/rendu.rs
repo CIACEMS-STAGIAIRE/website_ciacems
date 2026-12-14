@@ -31,7 +31,7 @@ fn pdf(jpeg: &[u8], dpi: u32, pages: usize) -> Vec<u8> {
 fn render(pdf: &[u8], gray: bool) -> Vec<Sheet> {
     let mut out = vec![];
     renderer()
-        .sheets(pdf, gray, &mut |s| {
+        .sheets(pdf, gray, &mut |s, _| {
             out.push(s);
             Ok(())
         })
@@ -119,7 +119,7 @@ fn plusieurs_pages_dans_l_ordre() {
         },
     ];
     let n = renderer()
-        .sheets(&to_pdf(&pages).unwrap(), false, &mut |_| Ok(()))
+        .sheets(&to_pdf(&pages).unwrap(), false, &mut |_, _| Ok(()))
         .unwrap();
     assert_eq!(n, 2);
 }
@@ -127,7 +127,7 @@ fn plusieurs_pages_dans_l_ordre() {
 #[test]
 fn pdf_illisible() {
     let err = renderer()
-        .sheets(b"%PDF-1.4 pas un pdf", false, &mut |_| Ok(()))
+        .sheets(b"%PDF-1.4 pas un pdf", false, &mut |_, _| Ok(()))
         .unwrap_err();
     assert!(
         matches!(&err, Error::Unsupported(m) if m == "Ce PDF ne peut pas être lu pour l'impression."),
@@ -139,7 +139,7 @@ fn pdf_illisible() {
 fn trop_de_pages() {
     let mut called = false;
     let err = renderer()
-        .sheets(&pdf(GRAY, 300, 201), true, &mut |_| {
+        .sheets(&pdf(GRAY, 300, 201), true, &mut |_, _| {
             called = true;
             Ok(())
         })

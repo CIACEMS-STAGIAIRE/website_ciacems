@@ -32,6 +32,8 @@ pub enum Error {
     Unsupported(String),
     #[error("Réponse inattendue de l'imprimante : {0}")]
     Protocol(String),
+    #[error("Impression annulée.")]
+    Cancelled,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

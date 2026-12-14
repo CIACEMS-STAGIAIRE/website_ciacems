@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { encodeHeader, inkColors, inkName, printable, reasonsText } from '../erp/src/printer.ts'
+import { encodeHeader, inkColors, inkName, printable, progressText, reasonsText } from '../erp/src/printer.ts'
 
 test('a tri-colour cartridge shows its three colours', () => {
   assert.deepEqual(inkColors('#00FFFF#FF00FF#FFFF00'), ['#00FFFF', '#FF00FF', '#FFFF00'])
@@ -40,4 +40,11 @@ test('how a PDF reaches the printer', async () => {
   assert.equal(pdfRoute(['application/pdf', 'image/jpeg']), 'direct')
   assert.equal(pdfRoute(['image/jpeg', 'image/pwg-raster']), 'converted')
   assert.equal(pdfRoute(['image/jpeg', 'image/urf']), 'none')
+})
+
+test('print progress in plain French, with the bar fraction', () => {
+  assert.deepEqual(progressText({ etape: 'pages', fait: 7, total: 12 }), { text: 'Préparation des pages : 7 / 12', share: 7 / 12 })
+  assert.deepEqual(progressText({ etape: 'envoi' }), { text: 'Envoi à l’imprimante…', share: 1 })
+  assert.deepEqual(progressText(null), { text: 'Préparation…', share: 0 })
+  assert.deepEqual(progressText({ etape: 'pages', fait: 0, total: 0 }), { text: 'Préparation…', share: 0 })
 })

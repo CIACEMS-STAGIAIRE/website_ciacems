@@ -2350,6 +2350,7 @@ dependencies = [
  "escl",
  "ipp",
  "pdfium-render",
+ "serde",
  "tempfile",
  "tokio",
 ]

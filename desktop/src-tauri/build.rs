@@ -10,6 +10,8 @@ const COMMANDS: &[&str] = &[
     "scan_pdf",
     "printer_info",
     "print_document",
+    "print_progress",
+    "print_cancel",
 ];
 
 fn main() {

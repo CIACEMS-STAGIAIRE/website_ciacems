@@ -13,6 +13,8 @@
     "allow-scan-clear",
     "allow-scan-pdf",
     "allow-printer-info",
-    "allow-print-document"
+    "allow-print-document",
+    "allow-print-progress",
+    "allow-print-cancel"
   ]
 }

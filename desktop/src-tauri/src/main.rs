@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use escl::{Capabilities, Page, Scanner, Settings, Status};
@@ -27,6 +28,28 @@ struct Batch(Mutex<Vec<Page>>);
 impl Batch {
     fn pages(&self) -> std::sync::MutexGuard<'_, Vec<Page>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// L'impression en cours : son étape (lue par la page pour afficher la progression) et l'annulation.
+#[derive(Default)]
+struct PrintState {
+    cancel: AtomicBool,
+    step: Mutex<Option<pdfpage::Step>>,
+}
+
+impl PrintState {
+    fn start(&self) {
+        self.cancel.store(false, Ordering::SeqCst);
+        self.set(None);
+    }
+
+    fn set(&self, step: Option<pdfpage::Step>) {
+        *self.step.lock().unwrap_or_else(|e| e.into_inner()) = step;
+    }
+
+    fn step(&self) -> Option<pdfpage::Step> {
+        *self.step.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -121,7 +144,11 @@ async fn printer_info(address: String) -> Result<ipp::PrinterInfo, String> {
 /// Le document arrive tel quel dans le corps de l'appel ; l'adresse et les options
 /// dans les en-têtes `x-address` et `x-options` (JSON, encodé pour l'URL).
 #[tauri::command]
-async fn print_document(app: AppHandle, request: Request<'_>) -> Result<i32, String> {
+async fn print_document(
+    app: AppHandle,
+    state: State<'_, PrintState>,
+    request: Request<'_>,
+) -> Result<i32, String> {
     let InvokeBody::Raw(document) = request.body() else {
         return Err("Document absent.".into());
     };
@@ -139,7 +166,8 @@ async fn print_document(app: AppHandle, request: Request<'_>) -> Result<i32, Str
     let options: ipp::PrintOptions = serde_json::from_str(&header("x-options")?)
         .map_err(|_| "Options d'impression illisibles.".to_string())?;
     let printer = ipp::Printer::connect(&header("x-address")?).map_err(text)?;
-    // Le moteur PDF n'est chargé que si l'imprimante ne lit pas le PDF.
+    // Le moteur PDF n'est chargé que si l'imprimante ne lit pas le PDF. Sans dossier de
+    // l'application, le chemin vide est refusé par `Renderer::load` (pas de recherche ailleurs).
     let engine = || {
         let dir = app
             .path()
@@ -148,9 +176,27 @@ async fn print_document(app: AppHandle, request: Request<'_>) -> Result<i32, Str
             .unwrap_or_default();
         pdfpage::Renderer::load(&dir).map(Arc::new)
     };
-    pdfpage::print(&printer, engine, document.clone(), &options)
-        .await
-        .map_err(text)
+    state.start();
+    let on_step = |step| state.set(Some(step));
+    let progress = pdfpage::Progress {
+        cancel: &state.cancel,
+        on_step: &on_step,
+    };
+    let result = pdfpage::print(&printer, engine, document, &options, &progress).await;
+    state.set(None);
+    result.map_err(text)
+}
+
+/// Étape de l'impression en cours, pour la barre de progression (`null` si aucune).
+#[tauri::command]
+fn print_progress(state: State<'_, PrintState>) -> Option<pdfpage::Step> {
+    state.step()
+}
+
+/// Annule l'impression en cours tant que l'envoi à l'imprimante n'a pas commencé.
+#[tauri::command]
+fn print_cancel(state: State<'_, PrintState>) {
+    state.cancel.store(true, Ordering::SeqCst);
 }
 
 /// Pdfium est livré dans les ressources de l'application, sous `pdfium/`.
@@ -179,6 +225,7 @@ fn percent_decode(raw: &str) -> Option<String> {
 fn main() {
     tauri::Builder::default()
         .manage(Batch::default())
+        .manage(PrintState::default())
         .invoke_handler(tauri::generate_handler![
             scanner_check,
             scan,
@@ -188,7 +235,9 @@ fn main() {
             scan_clear,
             scan_pdf,
             printer_info,
-            print_document
+            print_document,
+            print_progress,
+            print_cancel
         ])
         .setup(|app| {
             WebviewWindowBuilder::new(
@@ -258,5 +307,23 @@ mod tests {
     fn moteur_dans_les_ressources() {
         let dir = std::path::Path::new("C:/Program Files/CIACEMS ERP");
         assert_eq!(pdfium_dir(dir), dir.join("pdfium"));
+    }
+
+    #[test]
+    fn etat_d_impression() {
+        let state = PrintState::default();
+        state.cancel.store(true, Ordering::SeqCst);
+        state.set(Some(pdfpage::Step::Envoi));
+        state.start();
+        assert!(
+            !state.cancel.load(Ordering::SeqCst),
+            "une nouvelle impression repart non annulée"
+        );
+        assert_eq!(state.step(), None);
+        state.set(Some(pdfpage::Step::Pages { fait: 3, total: 12 }));
+        assert_eq!(
+            state.step(),
+            Some(pdfpage::Step::Pages { fait: 3, total: 12 })
+        );
     }
 }
