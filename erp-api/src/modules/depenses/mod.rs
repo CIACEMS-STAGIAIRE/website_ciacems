@@ -2,6 +2,7 @@
 //! the parapheur. The administrator manages the settings but sees neither the orders nor their
 //! supporting documents (only the PDFs that go through the parapheur, like everything there).
 
+pub mod attachments;
 pub mod orders;
 pub mod settings;
 

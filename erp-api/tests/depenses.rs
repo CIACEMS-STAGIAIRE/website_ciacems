@@ -457,3 +457,82 @@ async fn liste_filtree(pool: PgPool) {
         .await;
     assert_eq!(b["orders"].as_array().unwrap().len(), 0);
 }
+
+// ---------------------------------------------------------------------------------------
+// Task 3: supporting documents.
+
+fn multipart(file_name: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    let boundary = "----erp-test-boundary";
+    let mut body = Vec::new();
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+const PDF: &[u8] = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n";
+
+impl Office {
+    async fn attach(&self, order: &str, name: &str, bytes: &[u8]) -> (u16, Value) {
+        let (ct, body) = multipart(name, bytes);
+        let (s, _, out) = self.app.raw("POST", &format!("/api/depenses/{order}/pieces"), Some(&ct), body, &self.assistante).await;
+        (s.as_u16(), serde_json::from_slice(&out).unwrap_or(Value::Null))
+    }
+}
+
+#[sqlx::test]
+async fn piece_jointe_aller_retour(pool: PgPool) {
+    let o = office(pool).await;
+    let d = id(&o.draft().await);
+    let (s, b) = o.attach(&d, "facture CIE é.pdf", PDF).await;
+    assert_eq!(s, 201, "{b}");
+    let pid = b["attachment"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(b["attachment"]["file_name"], "facture CIE é.pdf");
+    let (_, order) = o.call(&o.dg, "GET", &format!("/api/depenses/{d}"), None).await;
+    assert_eq!(order["order"]["attachments"][0]["mime"], "application/pdf");
+    let (s, h, bytes) = o.app.raw("GET", &format!("/api/depenses/{d}/pieces/{pid}"), None, vec![], &o.dg).await;
+    assert_eq!(s.as_u16(), 200);
+    assert_eq!(bytes, PDF);
+    assert!(h["cache-control"].to_str().unwrap().contains("no-store"));
+    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_events WHERE kind = 'depense_piece_ouverte' AND user_id = $1")
+        .bind(o.dg_id)
+        .fetch_one(&o.app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(seen, 1);
+    let (s, _, _) = o.app.raw("GET", &format!("/api/depenses/{d}/pieces/{pid}"), None, vec![], &o.admin).await;
+    assert_eq!(s.as_u16(), 403);
+    assert_eq!(o.call(&o.dg, "DELETE", &format!("/api/depenses/{d}/pieces/{pid}"), None).await.0, 403);
+    assert_eq!(o.call(&o.assistante, "DELETE", &format!("/api/depenses/{d}/pieces/{pid}"), None).await.0, 204);
+    let (s, _, _) = o.app.raw("GET", &format!("/api/depenses/{d}/pieces/{pid}"), None, vec![], &o.dg).await;
+    assert_eq!(s.as_u16(), 404);
+}
+
+#[sqlx::test]
+async fn piece_deguisee_refusee(pool: PgPool) {
+    let o = office(pool).await;
+    let d = id(&o.draft().await);
+    let (s, b) = o.attach(&d, "facture.pdf", b"MZ\x90\x00").await;
+    assert_eq!((s, b["error"].as_str().unwrap_or_default()), (422, "Joignez un PDF, une photo JPEG ou PNG."));
+    let (s, _) = o.attach(&d, "notes.docx", b"PK\x03\x04rest").await;
+    assert_eq!(s, 422);
+}
+
+#[sqlx::test]
+#[ignore = "needs sending to the parapheur (task 5)"]
+async fn pas_de_piece_sur_un_od_signe(pool: PgPool) {
+    let o = office(pool).await;
+    let d = id(&o.draft().await);
+    o.send_and_sign(&d).await;
+    assert_eq!(o.attach(&d, "recu.pdf", PDF).await.0, 409);
+}
+
+impl Office {
+    /// Placeholder until task 5.
+    async fn send_and_sign(&self, _order: &str) {
+        unimplemented!()
+    }
+}
