@@ -1,0 +1,15 @@
+[package]
+name = "ipp"
+version = "0.1.0"
+edition = "2024"
+description = "Client IPP minimal (Get-Printer-Attributes, Print-Job) pour l'imprimante du bureau."
+publish = false
+
+[dependencies]
+escl = { path = "../escl" }
+reqwest = { version = "0.13.5", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+
+[dev-dependencies]
+axum = "0.8.9"
+tokio = { version = "1.54.1", features = ["full"] }

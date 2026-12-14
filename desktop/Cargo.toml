@@ -1,3 +1,3 @@
 [workspace]
 resolver = "3"
-members = ["escl", "src-tauri"]
+members = ["escl", "ipp", "src-tauri"]

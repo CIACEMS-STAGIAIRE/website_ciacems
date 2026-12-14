@@ -8,6 +8,8 @@ const COMMANDS: &[&str] = &[
     "scan_remove",
     "scan_clear",
     "scan_pdf",
+    "printer_info",
+    "print_document",
 ];
 
 fn main() {

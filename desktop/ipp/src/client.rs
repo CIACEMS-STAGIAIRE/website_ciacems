@@ -1,0 +1,562 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::wire::{self, Attr, Group, Message};
+use crate::{Error, Result};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Ink {
+    pub name: String,
+    /// En pourcentage ; négatif si l'imprimante ne le sait pas.
+    pub level: i32,
+    /// `#000000`, `#00FFFF#FF00FF#FFFF00` pour une cartouche trois couleurs…
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PrinterInfo {
+    pub make_and_model: String,
+    /// `idle`, `processing` ou `stopped`.
+    pub state: String,
+    /// Raisons d'état (`media-empty`, `marker-supply-low-warning`…), sans `none`.
+    pub reasons: Vec<String>,
+    pub accepting: bool,
+    pub formats: Vec<String>,
+    pub color: bool,
+    pub duplex: bool,
+    pub inks: Vec<Ink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PrintOptions {
+    pub copies: u32,
+    pub color: bool,
+    pub duplex: bool,
+    pub title: String,
+}
+
+pub struct Printer {
+    url: String,
+    uri: String,
+    http: reqwest::Client,
+    next_id: AtomicU32,
+}
+
+impl Printer {
+    /// Vérifie que l'adresse est sur le réseau du bureau ; aucune requête n'est faite.
+    pub fn connect(address: &str) -> Result<Self> {
+        Ok(Self::at(format!("{}:631", escl::base_url(address)?)))
+    }
+
+    fn at(origin: String) -> Self {
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(120))
+            .build()
+            .expect("client HTTP");
+        let uri = format!("ipp://{}/ipp/print", origin.trim_start_matches("http://"));
+        Self {
+            url: format!("{origin}/ipp/print"),
+            uri,
+            http,
+            next_id: AtomicU32::new(1),
+        }
+    }
+
+    fn request(&self, operation: u16, extra: Vec<Attr>) -> Message {
+        let mut attrs = vec![
+            Attr::text(wire::CHARSET, "attributes-charset", "utf-8"),
+            Attr::text(wire::LANGUAGE, "attributes-natural-language", "fr"),
+            Attr::text(wire::URI, "printer-uri", &self.uri),
+            Attr::text(wire::NAME, "requesting-user-name", "CIACEMS ERP"),
+        ];
+        attrs.extend(extra);
+        Message {
+            version: (2, 0),
+            code: operation,
+            request_id: self.next_id.fetch_add(1, Ordering::Relaxed),
+            groups: vec![Group {
+                tag: wire::OPERATION,
+                attrs,
+            }],
+            data: Vec::new(),
+        }
+    }
+
+    async fn send(&self, message: Message) -> Result<Message> {
+        let unreachable = |e: reqwest::Error| {
+            let host = self
+                .url
+                .trim_start_matches("http://")
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            Error::Unreachable(if e.is_timeout() {
+                format!("{host}, délai dépassé")
+            } else {
+                host
+            })
+        };
+        let r = self
+            .http
+            .post(&self.url)
+            .header(reqwest::header::CONTENT_TYPE, "application/ipp")
+            .body(message.encode())
+            .send()
+            .await
+            .map_err(unreachable)?;
+        if !r.status().is_success() {
+            return Err(Error::Protocol(format!("HTTP {}", r.status().as_u16())));
+        }
+        let reply = Message::decode(&r.bytes().await.map_err(unreachable)?)?;
+        match reply.code {
+            0x0000..=0x00FF => Ok(reply),
+            0x040A => Err(Error::Unsupported(
+                "L'imprimante n'accepte pas ce format de document.".into(),
+            )),
+            0x0506 | 0x0507 => Err(Error::Busy),
+            code => {
+                let detail = reply
+                    .attr(wire::OPERATION, "status-message")
+                    .map(|a| a.strings().join(" "))
+                    .unwrap_or_default();
+                Err(Error::Protocol(
+                    format!("travail refusé (IPP 0x{code:04x}) {detail}")
+                        .trim()
+                        .to_string(),
+                ))
+            }
+        }
+    }
+
+    pub async fn info(&self) -> Result<PrinterInfo> {
+        let wanted = [
+            "printer-make-and-model",
+            "printer-state",
+            "printer-state-reasons",
+            "printer-is-accepting-jobs",
+            "document-format-supported",
+            "print-color-mode-supported",
+            "color-supported",
+            "sides-supported",
+            "marker-names",
+            "marker-levels",
+            "marker-colors",
+        ];
+        let reply = self
+            .send(self.request(
+                0x000B,
+                vec![Attr::texts(wire::KEYWORD, "requested-attributes", &wanted)],
+            ))
+            .await?;
+        let get = |name: &str| reply.attr(wire::PRINTER, name);
+        let strings = |name: &str| get(name).map(Attr::strings).unwrap_or_default();
+        let state = match get("printer-state").and_then(|a| a.ints().first().copied()) {
+            Some(3) => "idle",
+            Some(4) => "processing",
+            Some(5) => "stopped",
+            _ => "",
+        };
+        let modes = strings("print-color-mode-supported");
+        let color = modes.iter().any(|m| m == "color")
+            || get("color-supported")
+                .and_then(Attr::boolean)
+                .unwrap_or(false);
+        let levels = get("marker-levels").map(Attr::ints).unwrap_or_default();
+        let colors = strings("marker-colors");
+        let inks = strings("marker-names")
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| Ink {
+                name,
+                level: levels.get(i).copied().unwrap_or(-1),
+                color: colors.get(i).cloned().unwrap_or_default(),
+            })
+            .collect();
+        Ok(PrinterInfo {
+            make_and_model: strings("printer-make-and-model")
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
+            state: state.into(),
+            reasons: strings("printer-state-reasons")
+                .into_iter()
+                .filter(|r| r != "none")
+                .collect(),
+            accepting: get("printer-is-accepting-jobs")
+                .and_then(Attr::boolean)
+                .unwrap_or(true),
+            formats: strings("document-format-supported"),
+            color,
+            duplex: strings("sides-supported")
+                .iter()
+                .any(|s| s.starts_with("two-sided")),
+            inks,
+        })
+    }
+
+    /// Envoie un PDF ou un JPEG ; rapporte le numéro du travail.
+    pub async fn print(&self, document: &[u8], options: &PrintOptions) -> Result<i32> {
+        let format = if document.starts_with(b"%PDF-") {
+            "application/pdf"
+        } else if document.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            "image/jpeg"
+        } else {
+            return Err(Error::Unsupported(
+                "Seuls les PDF et les images JPEG s'impriment depuis l'ERP.".into(),
+            ));
+        };
+        if !(1..=99).contains(&options.copies) {
+            return Err(Error::Unsupported(
+                "Le nombre de copies va de 1 à 99.".into(),
+            ));
+        }
+        let info = self.info().await?;
+        if !info.formats.iter().any(|f| f == format) {
+            return Err(Error::Unsupported(
+                "Cette imprimante n'accepte pas ce document directement : ouvrez-le et imprimez avec Ctrl+P.".into(),
+            ));
+        }
+        if options.duplex && !info.duplex {
+            return Err(Error::Unsupported(
+                "Cette imprimante n'imprime pas en recto verso.".into(),
+            ));
+        }
+        if !info.accepting {
+            return Err(Error::Busy);
+        }
+        let title: String = options.title.chars().take(120).collect();
+        let mut message = self.request(
+            0x0002,
+            vec![
+                Attr::text(
+                    wire::NAME,
+                    "job-name",
+                    if title.trim().is_empty() {
+                        "Document CIACEMS"
+                    } else {
+                        &title
+                    },
+                ),
+                Attr::text(wire::MIME, "document-format", format),
+            ],
+        );
+        let mut job = vec![Attr::int(wire::INTEGER, "copies", options.copies as i32)];
+        if info.color {
+            job.push(Attr::text(
+                wire::KEYWORD,
+                "print-color-mode",
+                if options.color { "color" } else { "monochrome" },
+            ));
+        }
+        if options.duplex {
+            job.push(Attr::text(wire::KEYWORD, "sides", "two-sided-long-edge"));
+        }
+        message.groups.push(Group {
+            tag: wire::JOB,
+            attrs: job,
+        });
+        message.data = document.to_vec();
+        let reply = self.send(message).await?;
+        Ok(reply
+            .attr(wire::JOB, "job-id")
+            .and_then(|a| a.ints().first().copied())
+            .unwrap_or(0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use axum::Router;
+    use axum::body::Bytes;
+    use axum::extract::State;
+    use axum::routing::post;
+
+    use super::*;
+    use crate::wire::*;
+
+    struct Mock {
+        formats: Vec<&'static str>,
+        duplex: bool,
+        /// Statut renvoyé à Print-Job.
+        print_status: u16,
+        received: Vec<Message>,
+    }
+
+    impl Default for Mock {
+        fn default() -> Self {
+            Self {
+                formats: vec!["application/pdf", "image/jpeg", "image/urf"],
+                duplex: false,
+                print_status: 0,
+                received: vec![],
+            }
+        }
+    }
+
+    type Shared = Arc<Mutex<Mock>>;
+
+    async fn ipp(
+        State(s): State<Shared>,
+        body: Bytes,
+    ) -> ([(&'static str, &'static str); 1], Vec<u8>) {
+        let req = Message::decode(&body).unwrap();
+        let mut m = s.lock().unwrap();
+        let (code, groups) = match req.code {
+            0x000B => {
+                let mut attrs = vec![
+                    Attr::text(
+                        TEXT,
+                        "printer-make-and-model",
+                        "HP DeskJet Ink Advantage 4200 series",
+                    ),
+                    Attr::int(ENUM, "printer-state", 3),
+                    Attr::texts(KEYWORD, "printer-state-reasons", &["none"]),
+                    Attr {
+                        tag: BOOLEAN,
+                        name: "printer-is-accepting-jobs".into(),
+                        values: vec![vec![1]],
+                    },
+                    Attr::texts(MIME, "document-format-supported", &m.formats),
+                    Attr::texts(
+                        KEYWORD,
+                        "print-color-mode-supported",
+                        &["auto", "monochrome", "color"],
+                    ),
+                    Attr::texts(NAME, "marker-names", &["black ink", "tri-color ink"]),
+                    Attr {
+                        tag: INTEGER,
+                        name: "marker-levels".into(),
+                        values: vec![60i32.to_be_bytes().to_vec(), 15i32.to_be_bytes().to_vec()],
+                    },
+                    Attr::texts(NAME, "marker-colors", &["#000000", "#00FFFF#FF00FF#FFFF00"]),
+                ];
+                let sides: &[&str] = if m.duplex {
+                    &["one-sided", "two-sided-long-edge"]
+                } else {
+                    &["one-sided"]
+                };
+                attrs.push(Attr::texts(KEYWORD, "sides-supported", sides));
+                (
+                    0,
+                    vec![Group {
+                        tag: PRINTER,
+                        attrs,
+                    }],
+                )
+            }
+            0x0002 => (
+                m.print_status,
+                vec![Group {
+                    tag: JOB,
+                    attrs: vec![
+                        Attr::int(INTEGER, "job-id", 42),
+                        Attr::int(ENUM, "job-state", 3),
+                    ],
+                }],
+            ),
+            _ => (0x0501, vec![]),
+        };
+        m.received.push(req.clone());
+        let mut all = vec![Group {
+            tag: OPERATION,
+            attrs: vec![
+                Attr::text(CHARSET, "attributes-charset", "utf-8"),
+                Attr::text(LANGUAGE, "attributes-natural-language", "en"),
+            ],
+        }];
+        all.extend(groups);
+        let res = Message {
+            version: (2, 0),
+            code,
+            request_id: req.request_id,
+            groups: all,
+            data: vec![],
+        };
+        ([("content-type", "application/ipp")], res.encode())
+    }
+
+    async fn serve(mock: Mock) -> (Printer, Shared) {
+        let shared = Arc::new(Mutex::new(mock));
+        let app = Router::new()
+            .route("/ipp/print", post(ipp))
+            .with_state(shared.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (Printer::at(format!("http://{addr}")), shared)
+    }
+
+    const PDF: &[u8] = b"%PDF-1.5\n1 0 obj\n<<>>\nendobj\n%%EOF";
+    fn options() -> PrintOptions {
+        PrintOptions {
+            copies: 2,
+            color: false,
+            duplex: false,
+            title: "Facture FA-2026-0012".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn etat_et_encres() {
+        let (printer, shared) = serve(Mock::default()).await;
+        let info = printer.info().await.unwrap();
+        assert_eq!(info.make_and_model, "HP DeskJet Ink Advantage 4200 series");
+        assert_eq!(
+            (info.state.as_str(), info.accepting, info.color, info.duplex),
+            ("idle", true, true, false)
+        );
+        assert!(info.reasons.is_empty());
+        assert!(info.formats.contains(&"application/pdf".to_string()));
+        assert_eq!(
+            info.inks[1],
+            Ink {
+                name: "tri-color ink".into(),
+                level: 15,
+                color: "#00FFFF#FF00FF#FFFF00".into()
+            }
+        );
+        let req = &shared.lock().unwrap().received[0];
+        let uri = req.attr(OPERATION, "printer-uri").unwrap().strings();
+        assert!(
+            uri[0].starts_with("ipp://127.0.0.1:") && uri[0].ends_with("/ipp/print"),
+            "{uri:?}"
+        );
+        assert_eq!(
+            req.attr(OPERATION, "attributes-charset").unwrap().strings(),
+            vec!["utf-8"]
+        );
+    }
+
+    #[tokio::test]
+    async fn imprime_un_pdf() {
+        let (printer, shared) = serve(Mock::default()).await;
+        assert_eq!(printer.print(PDF, &options()).await.unwrap(), 42);
+        let m = shared.lock().unwrap();
+        let job = m.received.iter().find(|r| r.code == 0x0002).unwrap();
+        assert_eq!(job.data, PDF);
+        assert_eq!(
+            job.attr(OPERATION, "document-format").unwrap().strings(),
+            vec!["application/pdf"]
+        );
+        assert_eq!(
+            job.attr(OPERATION, "job-name").unwrap().strings(),
+            vec!["Facture FA-2026-0012"]
+        );
+        assert_eq!(job.attr(JOB, "copies").unwrap().ints(), vec![2]);
+        assert_eq!(
+            job.attr(JOB, "print-color-mode").unwrap().strings(),
+            vec!["monochrome"]
+        );
+        assert!(job.attr(JOB, "sides").is_none());
+    }
+
+    #[tokio::test]
+    async fn recto_verso_si_l_imprimante_sait_le_faire() {
+        let (printer, shared) = serve(Mock {
+            duplex: true,
+            ..Default::default()
+        })
+        .await;
+        let opts = PrintOptions {
+            duplex: true,
+            color: true,
+            ..options()
+        };
+        printer.print(PDF, &opts).await.unwrap();
+        {
+            let m = shared.lock().unwrap();
+            let job = m.received.iter().find(|r| r.code == 0x0002).unwrap();
+            assert_eq!(
+                job.attr(JOB, "sides").unwrap().strings(),
+                vec!["two-sided-long-edge"]
+            );
+            assert_eq!(
+                job.attr(JOB, "print-color-mode").unwrap().strings(),
+                vec!["color"]
+            );
+        }
+        let (printer, _) = serve(Mock::default()).await;
+        assert!(matches!(
+            printer.print(PDF, &opts).await,
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn format_refuse_sans_envoyer() {
+        let (printer, shared) = serve(Mock {
+            formats: vec!["image/urf", "image/pwg-raster"],
+            ..Default::default()
+        })
+        .await;
+        assert!(matches!(
+            printer.print(PDF, &options()).await,
+            Err(Error::Unsupported(_))
+        ));
+        assert!(
+            shared
+                .lock()
+                .unwrap()
+                .received
+                .iter()
+                .all(|r| r.code != 0x0002)
+        );
+        // Ni PDF ni JPEG : refusé avant toute requête.
+        let (printer, shared) = serve(Mock::default()).await;
+        assert!(matches!(
+            printer.print(b"PK\x03\x04docx", &options()).await,
+            Err(Error::Unsupported(_))
+        ));
+        assert!(shared.lock().unwrap().received.is_empty());
+    }
+
+    #[tokio::test]
+    async fn copies_bornees_et_imprimante_occupee() {
+        let (printer, _) = serve(Mock::default()).await;
+        for copies in [0, 100] {
+            assert!(matches!(
+                printer
+                    .print(
+                        PDF,
+                        &PrintOptions {
+                            copies,
+                            ..options()
+                        }
+                    )
+                    .await,
+                Err(Error::Unsupported(_))
+            ));
+        }
+        let (printer, _) = serve(Mock {
+            print_status: 0x0507,
+            ..Default::default()
+        })
+        .await;
+        assert!(matches!(
+            printer.print(PDF, &options()).await,
+            Err(Error::Busy)
+        ));
+        let (printer, _) = serve(Mock {
+            print_status: 0x0400,
+            ..Default::default()
+        })
+        .await;
+        assert!(matches!(
+            printer.print(PDF, &options()).await,
+            Err(Error::Protocol(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn imprimante_injoignable() {
+        let printer = Printer::at("http://127.0.0.1:9".into());
+        assert!(matches!(printer.info().await, Err(Error::Unreachable(_))));
+    }
+}

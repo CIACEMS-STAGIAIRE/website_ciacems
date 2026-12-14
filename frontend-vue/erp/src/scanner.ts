@@ -16,7 +16,7 @@ export interface Check {
   status: PrinterStatus
 }
 
-export type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
+export type Invoke = <T>(cmd: string, args?: Record<string, unknown> | Uint8Array, options?: { headers?: Record<string, string> }) => Promise<T>
 
 /** La passerelle de l'application de bureau, absente dans un navigateur. */
 export function desktopInvoke(w: unknown = globalThis): Invoke | null {

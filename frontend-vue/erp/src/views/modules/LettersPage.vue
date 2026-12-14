@@ -5,6 +5,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import { fmtDate, signatureStatus } from '../../labels'
+import { openPrint } from '../../printer'
+import { desktopInvoke } from '../../scanner'
 import { letterStatus, templates, type Letter, type Template } from '../../letters'
 import '../app/workspace.css'
 import './modules.css'
@@ -43,6 +45,7 @@ watch(search, (v) => {
 
 const drafts = computed(() => letters.value.filter((l) => l.status === 'brouillon').length)
 const entries = Object.entries(templates) as [Template, (typeof templates)[Template]][]
+const canPrint = desktopInvoke() !== null
 </script>
 
 <template>
@@ -95,7 +98,8 @@ const entries = Object.entries(templates) as [Template, (typeof templates)[Templ
                 <span v-else class="muted">—</span>
               </td>
               <td class="actions" @click.stop>
-                <a class="icon-btn" :href="`/api/letters/${l.id}/pdf`" target="_blank" rel="noopener" :aria-label="`PDF de ${l.title}`" title="Ouvrir le PDF (imprimer)"><Icon name="printer" :size="18" /></a>
+                <button v-if="canPrint" class="icon-btn" type="button" :aria-label="`Imprimer ${l.title}`" title="Imprimer" @click="openPrint({ title: l.title, url: `/api/letters/${l.id}/pdf` })"><Icon name="printer" :size="18" /></button>
+                <a class="icon-btn" :href="`/api/letters/${l.id}/pdf`" target="_blank" rel="noopener" :aria-label="`PDF de ${l.title}`" :title="canPrint ? 'Ouvrir le PDF' : 'Ouvrir le PDF (imprimer)'"><Icon :name="canPrint ? 'eye' : 'printer'" :size="18" /></a>
               </td>
             </tr>
           </tbody>

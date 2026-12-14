@@ -1,5 +1,5 @@
 //! CIACEMS ERP sur le poste de travail : une fenêtre ouverte sur erp.ciacems.net,
-//! plus le scanner du bureau, que le navigateur ne peut pas joindre seul.
+//! plus le scanner et l'imprimante du bureau, que le navigateur ne peut pas joindre seul.
 //!
 //! Les pages numérisées restent dans ce processus jusqu'à l'envoi : le site n'en
 //! reçoit que ce qu'il demande, une image ou le PDF final.
@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use escl::{Capabilities, Page, Scanner, Settings, Status};
 use serde::Serialize;
-use tauri::ipc::Response;
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::webview::NewWindowResponse;
 use tauri::{State, Url, WebviewUrl, WebviewWindowBuilder};
 
@@ -105,6 +105,60 @@ fn scan_pdf(batch: State<'_, Batch>) -> Result<Response, String> {
     Ok(Response::new(escl::to_pdf(&pages).map_err(text)?))
 }
 
+/// Même plafond que l'API pour un document, avec de la marge.
+const MAX_PRINT: usize = 50 * 1024 * 1024;
+
+#[tauri::command]
+async fn printer_info(address: String) -> Result<ipp::PrinterInfo, String> {
+    ipp::Printer::connect(&address)
+        .map_err(text)?
+        .info()
+        .await
+        .map_err(text)
+}
+
+/// Le document arrive tel quel dans le corps de l'appel ; l'adresse et les options
+/// dans les en-têtes `x-address` et `x-options` (JSON, encodé pour l'URL).
+#[tauri::command]
+async fn print_document(request: Request<'_>) -> Result<i32, String> {
+    let InvokeBody::Raw(document) = request.body() else {
+        return Err("Document absent.".into());
+    };
+    if document.len() > MAX_PRINT {
+        return Err("Document trop lourd pour être imprimé d'ici (50 Mo au plus).".into());
+    }
+    let header = |name: &str| {
+        let raw = request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        percent_decode(raw).ok_or_else(|| format!("En-tête {name} illisible."))
+    };
+    let options: ipp::PrintOptions = serde_json::from_str(&header("x-options")?)
+        .map_err(|_| "Options d'impression illisibles.".to_string())?;
+    let printer = ipp::Printer::connect(&header("x-address")?).map_err(text)?;
+    printer.print(document, &options).await.map_err(text)
+}
+
+/// Décodage de `encodeURIComponent`.
+fn percent_decode(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Batch::default())
@@ -115,7 +169,9 @@ fn main() {
             scan_page,
             scan_remove,
             scan_clear,
-            scan_pdf
+            scan_pdf,
+            printer_info,
+            print_document
         ])
         .setup(|app| {
             WebviewWindowBuilder::new(
@@ -145,6 +201,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decode_les_en_tetes() {
+        assert_eq!(
+            percent_decode("Facture%20n%C2%B0%2012").as_deref(),
+            Some("Facture n° 12")
+        );
+        assert_eq!(
+            percent_decode("%7B%22copies%22%3A2%7D").as_deref(),
+            Some(r#"{"copies":2}"#)
+        );
+        assert_eq!(percent_decode("%E"), None);
+        assert_eq!(percent_decode("%ZZ"), None);
+        assert_eq!(percent_decode("%C3"), None);
+    }
 
     #[test]
     fn seul_le_site_de_l_erp() {

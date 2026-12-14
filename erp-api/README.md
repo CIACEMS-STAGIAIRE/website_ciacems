@@ -69,7 +69,7 @@ Chaque événement de sécurité est journalisé dans la table `auth_events`.
 | Ventes (`/ventes`) : devis, factures, avoirs | préparation, devis, paiements, référence FNE : administrateur, direction, assistante ; émission des factures et avoirs : direction seule ; paramètres de facturation : administrateur, direction |
 | Agenda du DG (`/agenda`) | création, modification : direction, assistante (sauf les rendez-vous « privés » du DG, qu'elle voit « Occupé (privé) ») ; administrateur : créneaux « Occupé » seulement ; lien d'abonnement iCal : direction |
 | Nouveau document (`/modeles`) : lettre, attestations, ordre de mission | administrateur, direction, assistante |
-| Scanner (`/scanner`, interface seulement) | administrateur, direction, assistante, depuis l'application de bureau `desktop/` ; le PDF est rangé dans Documents par l'envoi habituel |
+| Scanner (`/scanner`) et Imprimer (`/imprimer`), interface seulement | administrateur, direction, assistante, depuis l'application de bureau `desktop/` ; le scan est rangé dans Documents par l'envoi habituel ; l'impression part de la session de l'utilisateur (documents, factures, lettres qu'il peut déjà ouvrir) |
 | Notifications (cloche, `/notifications`) | chacun les siennes, calculées à chaque appel : à signer, congés à traiter, rapports à lire ou à revoir, tâches en retard, retours du parapheur, congés décidés, prochain rendez-vous |
 | Personnel | lecture : administrateur, direction, assistante ; modification de la fiche et du rôle : administrateur |
 | Pointages | chacun pointe pour soi, au cabinet (réseau du bureau ou position à moins de 50 m) ; la vue de l'équipe est réservée à la direction et à l'assistante |

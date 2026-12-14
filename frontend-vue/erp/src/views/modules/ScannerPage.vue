@@ -5,15 +5,14 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import { docCategories, fmtSize, todayIso } from '../../labels'
+import { loadAddress, saveAddress } from '../../printer'
 import { defaultDpi, desktopInvoke, printerState, tooHeavy, type Check } from '../../scanner'
 import { uploadForm } from '../../upload'
 import '../app/workspace.css'
 import './modules.css'
 
 const invoke = desktopInvoke()
-const ADDRESS_KEY = 'erp.scanner.adresse'
-
-const address = ref(localStorage.getItem(ADDRESS_KEY) ?? '192.168.1.4')
+const address = ref(loadAddress())
 const check = ref<Check | null>(null)
 const checking = ref(false)
 const printerError = ref('')
@@ -46,7 +45,7 @@ async function verify() {
   printerError.value = ''
   try {
     check.value = await invoke<Check>('scanner_check', { address: address.value.trim() })
-    localStorage.setItem(ADDRESS_KEY, address.value.trim())
+    saveAddress(address.value)
   } catch (e) {
     check.value = null
     printerError.value = why(e)

@@ -5,6 +5,8 @@ import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import { docCategories, fmtDate, fmtSize, nullify } from '../../labels'
+import { openPrint, printable } from '../../printer'
+import { desktopInvoke } from '../../scanner'
 import { currentUser } from '../../session'
 import type { Doc } from '../../types'
 import '../app/workspace.css'
@@ -59,6 +61,7 @@ const extTone = (d: Doc) => {
   if (['XLSX', 'XLS', 'ODS', 'CSV'].includes(e)) return 'sheet'
   return 'doc'
 }
+const canPrint = desktopInvoke() !== null
 const viewable = (d: Doc) => ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(d.mime)
 const fileUrl = (d: Doc, download = false) => `/api/documents/${d.id}/file${download ? '?download=true' : ''}`
 
@@ -246,6 +249,7 @@ async function remove(d: Doc) {
             <td>
               <div class="row-actions">
                 <a v-if="viewable(d)" class="icon-btn" :href="fileUrl(d)" target="_blank" rel="noopener" title="Ouvrir dans un onglet"><Icon name="eye" :size="16" /></a>
+                <button v-if="canPrint && printable(d.mime)" class="icon-btn" type="button" title="Imprimer" @click="openPrint({ title: d.title, url: fileUrl(d) })"><Icon name="printer" :size="16" /></button>
                 <a class="icon-btn" :href="fileUrl(d, true)" title="Télécharger"><Icon name="download" :size="16" /></a>
                 <template v-if="canFile">
                   <button class="icon-btn" type="button" title="Modifier" @click="openEdit(d)"><Icon name="pen" :size="16" /></button>

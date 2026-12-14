@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { roleLabels } from '../../api'
 import Icon from '../../components/Icon.vue'
 import NotificationBell from '../../components/NotificationBell.vue'
+import PrintDialog from '../../components/PrintDialog.vue'
 import { navFor } from '../../nav'
 import { currentUser, homeFor, signOut } from '../../session'
 
@@ -112,6 +113,7 @@ async function logout() {
         </RouterView>
       </section>
     </div>
+    <PrintDialog />
   </div>
 </template>
 

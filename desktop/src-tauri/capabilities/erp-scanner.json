@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "erp-scanner",
-  "description": "Le site de l'ERP, et lui seul, peut piloter le scanner du bureau depuis la fenêtre principale.",
+  "description": "Le site de l'ERP, et lui seul, peut piloter le scanner et l'imprimante du bureau depuis la fenêtre principale.",
   "windows": ["main"],
   "remote": { "urls": ["https://erp.ciacems.net/*"] },
   "permissions": [
@@ -11,6 +11,8 @@
     "allow-scan-page",
     "allow-scan-remove",
     "allow-scan-clear",
-    "allow-scan-pdf"
+    "allow-scan-pdf",
+    "allow-printer-info",
+    "allow-print-document"
   ]
 }
