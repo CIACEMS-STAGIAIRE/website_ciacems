@@ -37,12 +37,18 @@ impl Settings {
             Source::Platen => (caps.platen.as_ref(), "de vitre"),
             Source::Feeder => (caps.feeder.as_ref(), "de chargeur"),
         };
-        let source = source.ok_or_else(|| Error::Unsupported(format!("Cette imprimante n'a pas {name}.")))?;
+        let source = source
+            .ok_or_else(|| Error::Unsupported(format!("Cette imprimante n'a pas {name}.")))?;
         if !source.resolutions.contains(&self.dpi) {
-            return Err(Error::Unsupported(format!("La résolution {} dpi n'est pas proposée pour cette source.", self.dpi)));
+            return Err(Error::Unsupported(format!(
+                "La résolution {} dpi n'est pas proposée pour cette source.",
+                self.dpi
+            )));
         }
         if !source.color_modes.iter().any(|m| m == self.mode()) {
-            return Err(Error::Unsupported("Ce mode de couleur n'est pas proposé pour cette source.".into()));
+            return Err(Error::Unsupported(
+                "Ce mode de couleur n'est pas proposé pour cette source.".into(),
+            ));
         }
         Ok(())
     }
@@ -113,13 +119,25 @@ impl Scanner {
 
     fn unreachable(&self, e: reqwest::Error) -> Error {
         let host = self.base.trim_start_matches("http://");
-        Error::Unreachable(if e.is_timeout() { format!("{host}, délai dépassé") } else { host.to_string() })
+        Error::Unreachable(if e.is_timeout() {
+            format!("{host}, délai dépassé")
+        } else {
+            host.to_string()
+        })
     }
 
     async fn get_text(&self, path: &str) -> Result<String> {
-        let r = self.http.get(format!("{}{path}", self.base)).send().await.map_err(|e| self.unreachable(e))?;
+        let r = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .send()
+            .await
+            .map_err(|e| self.unreachable(e))?;
         if !r.status().is_success() {
-            return Err(Error::Protocol(format!("{path} : HTTP {}", r.status().as_u16())));
+            return Err(Error::Protocol(format!(
+                "{path} : HTTP {}",
+                r.status().as_u16()
+            )));
         }
         r.text().await.map_err(|e| self.unreachable(e))
     }
@@ -139,7 +157,9 @@ impl Scanner {
         } else if location.starts_with(&format!("{}/", self.base)) {
             location.to_string()
         } else {
-            return Err(Error::Protocol(format!("adresse de travail inattendue ({location})")));
+            return Err(Error::Protocol(format!(
+                "adresse de travail inattendue ({location})"
+            )));
         };
         Ok(url.trim_end_matches('/').to_string())
     }
@@ -150,7 +170,9 @@ impl Scanner {
 
     /// Lance une numérisation et rapporte toutes les pages produites.
     pub async fn scan(&self, settings: &Settings) -> Result<Vec<Page>> {
-        if settings.source == Source::Feeder && self.status().await?.adf_state.as_deref() == Some("ScannerAdfEmpty") {
+        if settings.source == Source::Feeder
+            && self.status().await?.adf_state.as_deref() == Some("ScannerAdfEmpty")
+        {
             return Err(Error::FeederEmpty);
         }
         let r = self
@@ -166,7 +188,11 @@ impl Scanner {
             409 | 503 => return Err(Error::Busy),
             code => return Err(Error::Protocol(format!("travail refusé (HTTP {code})"))),
         }
-        let location = r.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        let location = r
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
         let job = self.job_url(location)?;
         match self.pages(&job, settings).await {
             Ok(pages) if !pages.is_empty() => Ok(pages),
@@ -187,12 +213,20 @@ impl Scanner {
         let mut pages = Vec::new();
         let mut waits = 0;
         loop {
-            let r = self.http.get(format!("{job}/NextDocument")).send().await.map_err(|e| self.unreachable(e))?;
+            let r = self
+                .http
+                .get(format!("{job}/NextDocument"))
+                .send()
+                .await
+                .map_err(|e| self.unreachable(e))?;
             match r.status().as_u16() {
                 200 => {
                     let jpeg = r.bytes().await.map_err(|e| self.unreachable(e))?.to_vec();
                     crate::pdf::jpeg_info(&jpeg)?;
-                    pages.push(Page { jpeg, dpi: settings.dpi });
+                    pages.push(Page {
+                        jpeg,
+                        dpi: settings.dpi,
+                    });
                     waits = 0;
                     if pages.len() > MAX_PAGES {
                         return Err(Error::Protocol("trop de pages".into()));
@@ -243,7 +277,10 @@ mod tests {
     async fn serve(printer: Printer) -> (Scanner, Shared) {
         let shared = Arc::new(Mutex::new(printer));
         let app = Router::new()
-            .route("/eSCL/ScannerCapabilities", get(|| async { include_str!("../tests/fixtures/caps-4200.xml") }))
+            .route(
+                "/eSCL/ScannerCapabilities",
+                get(|| async { include_str!("../tests/fixtures/caps-4200.xml") }),
+            )
             .route("/eSCL/ScannerStatus", get(status))
             .route("/eSCL/ScanJobs", post(create))
             .route("/eSCL/ScanJobs/job1/NextDocument", get(next))
@@ -262,7 +299,10 @@ mod tests {
 
     async fn status(State(s): State<Shared>) -> String {
         let p = s.lock().unwrap();
-        let adf = p.adf_state.map(|a| format!("<scan:AdfState>{a}</scan:AdfState>")).unwrap_or_default();
+        let adf = p
+            .adf_state
+            .map(|a| format!("<scan:AdfState>{a}</scan:AdfState>"))
+            .unwrap_or_default();
         format!(
             r#"<scan:ScannerStatus xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03" xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm"><pwg:State>Idle</pwg:State>{adf}</scan:ScannerStatus>"#
         )
@@ -274,7 +314,11 @@ mod tests {
         if let Some(code) = p.post_status {
             return code.into_response();
         }
-        (StatusCode::CREATED, [(header::LOCATION, p.location.clone())]).into_response()
+        (
+            StatusCode::CREATED,
+            [(header::LOCATION, p.location.clone())],
+        )
+            .into_response()
     }
 
     async fn next(State(s): State<Shared>) -> Response {
@@ -298,19 +342,48 @@ mod tests {
         StatusCode::OK
     }
 
-    const PLATEN: Settings = Settings { source: Source::Platen, color: Color::Color, dpi: 300 };
-    const FEEDER: Settings = Settings { source: Source::Feeder, color: Color::Gray, dpi: 200 };
+    const PLATEN: Settings = Settings {
+        source: Source::Platen,
+        color: Color::Color,
+        dpi: 300,
+    };
+    const FEEDER: Settings = Settings {
+        source: Source::Feeder,
+        color: Color::Gray,
+        dpi: 200,
+    };
 
     #[tokio::test]
     async fn capacites_et_etat() {
-        let (scanner, _) = serve(Printer { adf_state: Some("ScannerAdfLoaded"), ..Default::default() }).await;
-        assert_eq!(scanner.capabilities().await.unwrap().feeder.unwrap().resolutions, vec![75, 200, 300]);
-        assert_eq!(scanner.status().await.unwrap().adf_state.as_deref(), Some("ScannerAdfLoaded"));
+        let (scanner, _) = serve(Printer {
+            adf_state: Some("ScannerAdfLoaded"),
+            ..Default::default()
+        })
+        .await;
+        assert_eq!(
+            scanner
+                .capabilities()
+                .await
+                .unwrap()
+                .feeder
+                .unwrap()
+                .resolutions,
+            vec![75, 200, 300]
+        );
+        assert_eq!(
+            scanner.status().await.unwrap().adf_state.as_deref(),
+            Some("ScannerAdfLoaded")
+        );
     }
 
     #[tokio::test]
     async fn vitre_une_page_apres_une_attente() {
-        let printer = Printer { location: "/eSCL/ScanJobs/job1".into(), pages: 1, not_ready: 2, ..Default::default() };
+        let printer = Printer {
+            location: "/eSCL/ScanJobs/job1".into(),
+            pages: 1,
+            not_ready: 2,
+            ..Default::default()
+        };
         let (scanner, shared) = serve(printer).await;
         let pages = scanner.scan(&PLATEN).await.unwrap();
         assert_eq!(pages.len(), 1);
@@ -347,38 +420,69 @@ mod tests {
 
     #[tokio::test]
     async fn chargeur_vide_sans_lancer_de_travail() {
-        let (scanner, shared) = serve(Printer { adf_state: Some("ScannerAdfEmpty"), ..Default::default() }).await;
-        assert!(matches!(scanner.scan(&FEEDER).await, Err(Error::FeederEmpty)));
+        let (scanner, shared) = serve(Printer {
+            adf_state: Some("ScannerAdfEmpty"),
+            ..Default::default()
+        })
+        .await;
+        assert!(matches!(
+            scanner.scan(&FEEDER).await,
+            Err(Error::FeederEmpty)
+        ));
         assert!(shared.lock().unwrap().posted.is_empty());
     }
 
     #[tokio::test]
     async fn imprimante_occupee() {
         for code in [StatusCode::CONFLICT, StatusCode::SERVICE_UNAVAILABLE] {
-            let (scanner, _) = serve(Printer { post_status: Some(code), ..Default::default() }).await;
-            assert!(matches!(scanner.scan(&PLATEN).await, Err(Error::Busy)), "{code}");
+            let (scanner, _) = serve(Printer {
+                post_status: Some(code),
+                ..Default::default()
+            })
+            .await;
+            assert!(
+                matches!(scanner.scan(&PLATEN).await, Err(Error::Busy)),
+                "{code}"
+            );
         }
     }
 
     #[tokio::test]
     async fn ne_suit_pas_un_autre_hote() {
-        let printer = Printer { location: "http://192.168.1.99/eSCL/ScanJobs/job1".into(), pages: 1, ..Default::default() };
+        let printer = Printer {
+            location: "http://192.168.1.99/eSCL/ScanJobs/job1".into(),
+            pages: 1,
+            ..Default::default()
+        };
         let (scanner, shared) = serve(printer).await;
-        assert!(matches!(scanner.scan(&PLATEN).await, Err(Error::Protocol(_))));
+        assert!(matches!(
+            scanner.scan(&PLATEN).await,
+            Err(Error::Protocol(_))
+        ));
         assert_eq!(shared.lock().unwrap().next_calls, 0);
     }
 
     #[tokio::test]
     async fn aucune_page_annule_le_travail() {
-        let (scanner, shared) = serve(Printer { location: "/eSCL/ScanJobs/job1".into(), ..Default::default() }).await;
-        assert!(matches!(scanner.scan(&PLATEN).await, Err(Error::Protocol(_))));
+        let (scanner, shared) = serve(Printer {
+            location: "/eSCL/ScanJobs/job1".into(),
+            ..Default::default()
+        })
+        .await;
+        assert!(matches!(
+            scanner.scan(&PLATEN).await,
+            Err(Error::Protocol(_))
+        ));
         assert_eq!(shared.lock().unwrap().deleted, 1);
     }
 
     #[tokio::test]
     async fn imprimante_injoignable() {
         let scanner = Scanner::at("http://127.0.0.1:9".into(), Duration::from_millis(5));
-        assert!(matches!(scanner.capabilities().await, Err(Error::Unreachable(_))));
+        assert!(matches!(
+            scanner.capabilities().await,
+            Err(Error::Unreachable(_))
+        ));
     }
 
     #[test]

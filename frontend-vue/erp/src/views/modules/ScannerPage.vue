@@ -187,7 +187,7 @@ onBeforeUnmount(clearThumbs)
         <p v-if="printerError" class="notice error" role="alert">{{ printerError }}</p>
 
         <template v-if="caps">
-          <div class="scan-options">
+          <fieldset class="scan-options" :disabled="scanning">
             <div class="field">
               <span>Source</span>
               <div class="pills" role="group" aria-label="Source">
@@ -208,7 +208,7 @@ onBeforeUnmount(clearThumbs)
                 <option v-for="r in sourceCaps?.resolutions ?? []" :key="r" :value="r">{{ r }} dpi{{ r === 200 ? ' (courrier)' : r === 300 ? ' (fine)' : r >= 600 ? ' (photo, lourd)' : '' }}</option>
               </select>
             </label>
-          </div>
+          </fieldset>
           <p class="scan-hint">
             <Icon name="info" :size="16" />
             {{ source === 'feeder' ? 'Jusqu’à 35 feuilles dans le bac, face imprimée vers le haut, haut de la page en premier.' : 'Posez la page face contre la vitre, calée dans le coin repéré par la flèche.' }}
@@ -274,7 +274,7 @@ onBeforeUnmount(clearThumbs)
 @media (max-width: 980px) { .scan-layout { grid-template-columns: 1fr; } }
 .scan-address { display: flex; gap: 10px; align-items: flex-end; }
 .scan-address .field { flex: 1; }
-.scan-options { display: grid; gap: 16px; margin-top: 22px; }
+.scan-options { display: grid; gap: 16px; margin-top: 22px; border: 0; padding: 0; min-width: 0; }
 .scan-options .pills button:disabled { opacity: .4; cursor: not-allowed; }
 .scan-hint { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 13.5px; line-height: 1.45; margin: 18px 0 16px; }
 .scan-hint :deep(svg) { flex: none; margin-top: 1px; }

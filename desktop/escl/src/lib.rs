@@ -16,9 +16,13 @@ pub use pdf::{Page, jpeg_info, to_pdf};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Adresse refusée : « {0} ». Indiquez l'adresse de l'imprimante sur le réseau du bureau, par exemple 192.168.1.4.")]
+    #[error(
+        "Adresse refusée : « {0} ». Indiquez l'adresse de l'imprimante sur le réseau du bureau, par exemple 192.168.1.4."
+    )]
     Address(String),
-    #[error("L'imprimante ne répond pas ({0}). Vérifiez qu'elle est allumée et connectée au même Wi-Fi que ce poste.")]
+    #[error(
+        "L'imprimante ne répond pas ({0}). Vérifiez qu'elle est allumée et connectée au même Wi-Fi que ce poste."
+    )]
     Unreachable(String),
     #[error("Le chargeur est vide : placez les feuilles dans le bac, face imprimée vers le haut.")]
     FeederEmpty,

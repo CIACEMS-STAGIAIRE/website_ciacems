@@ -73,7 +73,10 @@ pub fn to_pdf(pages: &[Page]) -> Result<Vec<u8>> {
             },
             page.jpeg.clone(),
         ));
-        let content = doc.add_object(Stream::new(dictionary! {}, format!("q {width} 0 0 {height} 0 0 cm /Im0 Do Q").into_bytes()));
+        let content = doc.add_object(Stream::new(
+            dictionary! {},
+            format!("q {width} 0 0 {height} 0 0 cm /Im0 Do Q").into_bytes(),
+        ));
         let id = doc.add_object(dictionary! {
             "Type" => "Page", "Parent" => pages_id, "Contents" => content,
             "Resources" => dictionary! { "XObject" => dictionary! { "Im0" => image } },
@@ -82,13 +85,18 @@ pub fn to_pdf(pages: &[Page]) -> Result<Vec<u8>> {
         kids.push(Object::Reference(id));
     }
     let count = kids.len() as i64;
-    doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count }));
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count }),
+    );
     let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
     doc.trailer.set("Root", catalog);
-    let info = doc.add_object(dictionary! { "Producer" => Object::string_literal("CIACEMS ERP — scanner") });
+    let info = doc
+        .add_object(dictionary! { "Producer" => Object::string_literal("CIACEMS ERP (scanner)") });
     doc.trailer.set("Info", info);
     let mut out = Vec::new();
-    doc.save_to(&mut out).map_err(|e| Error::Protocol(format!("PDF ({e})")))?;
+    doc.save_to(&mut out)
+        .map_err(|e| Error::Protocol(format!("PDF ({e})")))?;
     Ok(out)
 }
 
@@ -109,14 +117,29 @@ mod tests {
 
     #[test]
     fn une_page_par_image_a_la_bonne_taille() {
-        let pages = [Page { jpeg: RGB.to_vec(), dpi: 300 }, Page { jpeg: GRAY.to_vec(), dpi: 150 }];
+        let pages = [
+            Page {
+                jpeg: RGB.to_vec(),
+                dpi: 300,
+            },
+            Page {
+                jpeg: GRAY.to_vec(),
+                dpi: 150,
+            },
+        ];
         let pdf = to_pdf(&pages).unwrap();
         let doc = lopdf::Document::load_mem(&pdf).unwrap();
         let ids: Vec<_> = doc.get_pages().into_values().collect();
         assert_eq!(ids.len(), 2);
         let media = |id| -> Vec<f32> {
             let page = doc.get_dictionary(id).unwrap();
-            page.get(b"MediaBox").unwrap().as_array().unwrap().iter().map(|o| o.as_float().unwrap()).collect()
+            page.get(b"MediaBox")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|o| o.as_float().unwrap())
+                .collect()
         };
         // 40 px à 300 dpi = 9,6 pt ; 30 px à 150 dpi = 14,4 pt.
         assert_eq!(media(ids[0]), vec![0.0, 0.0, 9.6, 14.4]);

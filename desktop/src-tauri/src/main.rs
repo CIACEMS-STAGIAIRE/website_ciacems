@@ -46,14 +46,23 @@ async fn scanner_check(address: String) -> Result<Check, String> {
     let scanner = Scanner::connect(&address).map_err(text)?;
     let capabilities = scanner.capabilities().await.map_err(text)?;
     let status = scanner.status().await.map_err(text)?;
-    Ok(Check { capabilities, status })
+    Ok(Check {
+        capabilities,
+        status,
+    })
 }
 
 /// Numérise et ajoute les pages au lot en cours ; rapporte le nombre de pages du lot.
 #[tauri::command]
-async fn scan(address: String, settings: Settings, batch: State<'_, Batch>) -> Result<usize, String> {
+async fn scan(
+    address: String,
+    settings: Settings,
+    batch: State<'_, Batch>,
+) -> Result<usize, String> {
     let scanner = Scanner::connect(&address).map_err(text)?;
-    settings.check(&scanner.capabilities().await.map_err(text)?).map_err(text)?;
+    settings
+        .check(&scanner.capabilities().await.map_err(text)?)
+        .map_err(text)?;
     let pages = scanner.scan(&settings).await.map_err(text)?;
     let mut all = batch.pages();
     all.extend(pages);
@@ -99,16 +108,34 @@ fn scan_pdf(batch: State<'_, Batch>) -> Result<Response, String> {
 fn main() {
     tauri::Builder::default()
         .manage(Batch::default())
-        .invoke_handler(tauri::generate_handler![scanner_check, scan, scan_count, scan_page, scan_remove, scan_clear, scan_pdf])
+        .invoke_handler(tauri::generate_handler![
+            scanner_check,
+            scan,
+            scan_count,
+            scan_page,
+            scan_remove,
+            scan_clear,
+            scan_pdf
+        ])
         .setup(|app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(ERP.parse().expect("URL de l'ERP")))
-                .title("CIACEMS ERP")
-                .inner_size(1280.0, 820.0)
-                .min_inner_size(900.0, 600.0)
-                .on_navigation(is_erp)
-                // Les PDF de l'ERP s'ouvrent dans une fenêtre à part, sans accès au scanner.
-                .on_new_window(|url, _| if is_erp(&url) { NewWindowResponse::Allow } else { NewWindowResponse::Deny })
-                .build()?;
+            WebviewWindowBuilder::new(
+                app,
+                "main",
+                WebviewUrl::External(ERP.parse().expect("URL de l'ERP")),
+            )
+            .title("CIACEMS ERP")
+            .inner_size(1280.0, 820.0)
+            .min_inner_size(900.0, 600.0)
+            .on_navigation(is_erp)
+            // Les PDF de l'ERP s'ouvrent dans une fenêtre à part, sans accès au scanner.
+            .on_new_window(|url, _| {
+                if is_erp(&url) {
+                    NewWindowResponse::Allow
+                } else {
+                    NewWindowResponse::Deny
+                }
+            })
+            .build()?;
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -121,12 +148,19 @@ mod tests {
 
     #[test]
     fn seul_le_site_de_l_erp() {
-        for ok in ["https://erp.ciacems.net/", "https://erp.ciacems.net/documents?vue=courrier"] {
+        for ok in [
+            "https://erp.ciacems.net/",
+            "https://erp.ciacems.net/documents?vue=courrier",
+        ] {
             assert!(is_erp(&ok.parse().unwrap()), "{ok}");
         }
         for ko in [
-            "http://erp.ciacems.net/", "https://erp.ciacems.net.evil.com/", "https://evil.com/?erp.ciacems.net",
-            "https://ciacems.net/", "https://erp.ciacems.net:8443/", "file:///C:/Windows",
+            "http://erp.ciacems.net/",
+            "https://erp.ciacems.net.evil.com/",
+            "https://evil.com/?erp.ciacems.net",
+            "https://ciacems.net/",
+            "https://erp.ciacems.net:8443/",
+            "file:///C:/Windows",
         ] {
             assert!(!is_erp(&ko.parse().unwrap()), "{ko}");
         }
