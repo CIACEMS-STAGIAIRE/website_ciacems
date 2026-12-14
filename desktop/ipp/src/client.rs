@@ -24,9 +24,33 @@ pub struct PrinterInfo {
     pub reasons: Vec<String>,
     pub accepting: bool,
     pub formats: Vec<String>,
+    /// `print-color-mode-supported` : la HP du bureau dit `auto` pour la couleur, pas `color`.
+    pub color_modes: Vec<String>,
     pub color: bool,
     pub duplex: bool,
     pub inks: Vec<Ink>,
+}
+
+impl PrinterInfo {
+    pub fn accepts(&self, mime: &str) -> bool {
+        self.formats.iter().any(|f| f == mime)
+    }
+
+    /// Le mot à envoyer dans `print-color-mode`, parmi ceux que l'imprimante annonce.
+    pub fn color_keyword(&self, color: bool) -> &'static str {
+        if !color {
+            "monochrome"
+        } else if self.color_modes.iter().any(|m| m == "color") {
+            "color"
+        } else {
+            "auto"
+        }
+    }
+
+    /// Ne lit pas le PDF mais accepte des pages en images PWG : il faut convertir.
+    pub fn needs_raster(&self) -> bool {
+        !self.accepts("application/pdf") && self.accepts("image/pwg-raster")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -193,6 +217,7 @@ impl Printer {
                 .and_then(Attr::boolean)
                 .unwrap_or(true),
             formats: strings("document-format-supported"),
+            color_modes: modes.clone(),
             color,
             duplex: strings("sides-supported")
                 .iter()
@@ -218,7 +243,7 @@ impl Printer {
             ));
         }
         let info = self.info().await?;
-        if !info.formats.iter().any(|f| f == format) {
+        if !info.accepts(format) {
             return Err(Error::Unsupported(
                 "Cette imprimante n'accepte pas ce document directement : ouvrez-le et imprimez avec Ctrl+P.".into(),
             ));
@@ -248,12 +273,11 @@ impl Printer {
             ],
         );
         let mut job = vec![Attr::int(wire::INTEGER, "copies", options.copies as i32)];
-        if info.color {
-            job.push(Attr::text(
-                wire::KEYWORD,
-                "print-color-mode",
-                if options.color { "color" } else { "monochrome" },
-            ));
+        // Envoyé dès que l'imprimante connaît le mot : sans lui, la HP imprime en « auto », donc en couleur.
+        let mode = info.color_keyword(options.color);
+        if info.color_modes.iter().any(|m| m == mode) || (info.color_modes.is_empty() && info.color)
+        {
+            job.push(Attr::text(wire::KEYWORD, "print-color-mode", mode));
         }
         if options.duplex {
             job.push(Attr::text(wire::KEYWORD, "sides", "two-sided-long-edge"));
@@ -289,6 +313,7 @@ mod tests {
         /// Statut renvoyé à Print-Job.
         print_status: u16,
         received: Vec<Message>,
+        color_modes: Vec<&'static str>,
     }
 
     impl Default for Mock {
@@ -298,6 +323,7 @@ mod tests {
                 duplex: false,
                 print_status: 0,
                 received: vec![],
+                color_modes: vec!["auto", "monochrome", "color"],
             }
         }
     }
@@ -326,11 +352,7 @@ mod tests {
                         values: vec![vec![1]],
                     },
                     Attr::texts(MIME, "document-format-supported", &m.formats),
-                    Attr::texts(
-                        KEYWORD,
-                        "print-color-mode-supported",
-                        &["auto", "monochrome", "color"],
-                    ),
+                    Attr::texts(KEYWORD, "print-color-mode-supported", &m.color_modes),
                     Attr::texts(NAME, "marker-names", &["black ink", "tri-color ink"]),
                     Attr {
                         tag: INTEGER,
@@ -591,5 +613,72 @@ mod tests {
         assert!(raw.contains("\r\nContent-Length: "), "{raw}");
         assert!(raw.contains("\r\nContent-Type: application/ipp"), "{raw}");
         assert!(raw.contains("\r\nHost: "), "{raw}");
+    }
+
+    const HP_FORMATS: [&str; 6] = [
+        "application/vnd.hp-PCL",
+        "image/jpeg",
+        "application/PCLm",
+        "image/urf",
+        "image/pwg-raster",
+        "application/octet-stream",
+    ];
+
+    fn info_with(formats: &[&str], modes: &[&str]) -> PrinterInfo {
+        PrinterInfo {
+            make_and_model: String::new(),
+            state: "idle".into(),
+            reasons: vec![],
+            accepting: true,
+            formats: formats.iter().map(|f| f.to_string()).collect(),
+            color_modes: modes.iter().map(|f| f.to_string()).collect(),
+            color: true,
+            duplex: false,
+            inks: vec![],
+        }
+    }
+
+    #[test]
+    fn mot_de_couleur() {
+        let hp = info_with(&HP_FORMATS, &["auto", "auto-monochrome", "monochrome"]);
+        assert_eq!(hp.color_keyword(true), "auto");
+        assert_eq!(hp.color_keyword(false), "monochrome");
+        let other = info_with(&HP_FORMATS, &["auto", "monochrome", "color"]);
+        assert_eq!(other.color_keyword(true), "color");
+    }
+
+    #[test]
+    fn conversion_si_pas_de_pdf() {
+        assert!(info_with(&HP_FORMATS, &[]).needs_raster());
+        let mut with_pdf = HP_FORMATS.to_vec();
+        with_pdf.push("application/pdf");
+        assert!(!info_with(&with_pdf, &[]).needs_raster());
+        assert!(!info_with(&["image/jpeg", "image/urf"], &[]).needs_raster());
+        assert!(info_with(&HP_FORMATS, &[]).accepts("image/jpeg"));
+    }
+
+    #[tokio::test]
+    async fn couleur_auto_sur_la_hp() {
+        let (printer, shared) = serve(Mock {
+            color_modes: vec!["auto", "auto-monochrome", "monochrome"],
+            ..Default::default()
+        })
+        .await;
+        let info = printer.info().await.unwrap();
+        assert_eq!(
+            info.color_modes,
+            vec!["auto", "auto-monochrome", "monochrome"]
+        );
+        let opts = PrintOptions {
+            color: true,
+            ..options()
+        };
+        printer.print(PDF, &opts).await.unwrap();
+        let m = shared.lock().unwrap();
+        let job = m.received.iter().find(|r| r.code == 0x0002).unwrap();
+        assert_eq!(
+            job.attr(JOB, "print-color-mode").unwrap().strings(),
+            vec!["auto"]
+        );
     }
 }
