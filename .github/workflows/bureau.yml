@@ -27,9 +27,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
+      # Pdfium (moteur PDF de Chrome) pour les tests du rendu des pages : version figée, empreinte vérifiée.
+      - name: Pdfium (Linux)
+        run: |
+          curl -fsSL -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-linux-x64.tgz
+          echo "b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b  pdfium.tgz" | sha256sum -c -
+          mkdir -p pdfium && tar -xzf pdfium.tgz -C pdfium && rm pdfium.tgz
+          echo "PDFIUM_DIR=$GITHUB_WORKSPACE/desktop/pdfium/lib" >> "$GITHUB_ENV"
       # Les clients eSCL et IPP se testent seuls, contre des imprimantes simulées ; pas besoin de WebKit.
-      - run: cargo test -p escl -p ipp --locked
-      - run: cargo clippy -p escl -p ipp --all-targets --locked -- -D warnings
+      - run: cargo test -p escl -p ipp -p pdfpage --locked
+      - run: cargo clippy -p escl -p ipp -p pdfpage --all-targets --locked -- -D warnings
 
   windows:
     needs: tests
@@ -45,8 +52,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
-      - run: cargo test -p ciacems-erp --locked
+      # Pdfium livré dans l'installateur : version figée, empreinte vérifiée, sinon la construction échoue.
+      - name: Pdfium (Windows)
+        run: |
+          Invoke-WebRequest -OutFile pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-win-x64.tgz
+          $hash = (Get-FileHash pdfium.tgz -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "836a77c9053f624839c66010cddea7b675628a36b8831d2330178bb169d241b6") { throw "Empreinte Pdfium inattendue : $hash" }
+          New-Item -ItemType Directory -Force pdfium | Out-Null
+          tar -xzf pdfium.tgz -C pdfium
+          Remove-Item pdfium.tgz
+          "PDFIUM_DIR=$env:GITHUB_WORKSPACE\desktop\pdfium\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      # Le rendu se vérifie aussi avec la DLL Windows réellement livrée.
+      - run: cargo test -p pdfpage -p ciacems-erp --locked
       - run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - name: Pdfium présent dans l'installation
+        run: |
+          if (-not (Test-Path target/release/pdfium/pdfium.dll)) { throw "pdfium.dll absente des ressources" }
       - uses: actions/upload-artifact@v7
         with:
           name: ciacems-erp-windows

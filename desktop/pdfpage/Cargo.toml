@@ -1,0 +1,17 @@
+[package]
+name = "pdfpage"
+version = "0.1.0"
+edition = "2024"
+description = "Rendu des pages PDF sur feuille A4 (Pdfium) et impression en PWG Raster quand l'imprimante ne lit pas le PDF."
+publish = false
+
+[dependencies]
+escl = { path = "../escl" }
+ipp = { path = "../ipp" }
+pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_8179", "thread_safe"] }
+tokio = { version = "1.54.1", features = ["rt"] }
+tempfile = "3"
+
+[dev-dependencies]
+axum = "0.8.9"
+tokio = { version = "1.54.1", features = ["full"] }

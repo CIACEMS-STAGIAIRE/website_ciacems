@@ -2,7 +2,7 @@
 // Dialogue d'impression de l'application de bureau : un seul, monté dans le cadre,
 // ouvert par openPrint() depuis n'importe quelle page.
 import { computed, ref, watch } from 'vue'
-import { encodeHeader, inkColors, inkName, loadAddress, printJob, reasonsText, type PrinterInfo } from '../printer'
+import { encodeHeader, inkColors, inkLevel, inkName, loadAddress, printJob, reasonsText, type PrinterInfo } from '../printer'
 import { desktopInvoke } from '../scanner'
 import Modal from './Modal.vue'
 
@@ -77,10 +77,10 @@ const close = () => !sending.value && (printJob.value = null)
         <ul v-if="info.inks.length" class="pd-inks" aria-label="Niveaux d’encre">
           <li v-for="ink in info.inks" :key="ink.name">
             <span class="pd-ink-name">{{ inkName(ink.name) }}</span>
-            <span class="pd-bar" :title="ink.level >= 0 ? `${ink.level} %` : 'Niveau inconnu'">
+            <span class="pd-bar" :title="inkLevel(ink.level)">
               <i :style="{ width: `${Math.max(ink.level, 0)}%`, background: `linear-gradient(90deg, ${inkColors(ink.color).join(', ')})` }" />
             </span>
-            <small>{{ ink.level >= 0 ? `${ink.level} %` : '?' }}</small>
+            <small>{{ inkLevel(ink.level) }}</small>
           </li>
         </ul>
       </template>
@@ -114,7 +114,7 @@ const close = () => !sending.value && (printJob.value = null)
 .pd-muted { color: var(--muted); }
 .pd-printer { font-size: 15px; }
 .pd-inks { list-style: none; display: grid; gap: 8px; }
-.pd-inks li { display: grid; grid-template-columns: 80px 1fr 44px; gap: 10px; align-items: center; font-size: 14px; }
+.pd-inks li { display: grid; grid-template-columns: 80px 1fr minmax(44px, auto); gap: 10px; align-items: center; font-size: 14px; }
 .pd-inks small { color: var(--muted); text-align: right; }
 .pd-bar { height: 10px; border-radius: 999px; background: var(--tile); overflow: hidden; }
 .pd-bar i { display: block; height: 100%; border-radius: 999px; }

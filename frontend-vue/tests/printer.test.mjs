@@ -26,3 +26,18 @@ test('only PDF and JPEG are sent to the printer', () => {
 test('headers carry accents safely', () => {
   assert.equal(encodeHeader({ title: 'Facture n° 12' }), '%7B%22title%22%3A%22Facture%20n%C2%B0%2012%22%7D')
 })
+
+test('ink levels the printer does not report', async () => {
+  const { inkLevel } = await import('../erp/src/printer.ts')
+  assert.equal(inkLevel(-2), 'niveau non communiqué')
+  assert.equal(inkLevel(-1), 'niveau non communiqué')
+  assert.equal(inkLevel(0), '0 %')
+  assert.equal(inkLevel(73), '73 %')
+})
+
+test('how a PDF reaches the printer', async () => {
+  const { pdfRoute } = await import('../erp/src/printer.ts')
+  assert.equal(pdfRoute(['application/pdf', 'image/jpeg']), 'direct')
+  assert.equal(pdfRoute(['image/jpeg', 'image/pwg-raster']), 'converted')
+  assert.equal(pdfRoute(['image/jpeg', 'image/urf']), 'none')
+})
