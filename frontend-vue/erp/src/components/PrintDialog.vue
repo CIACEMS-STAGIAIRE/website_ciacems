@@ -2,7 +2,7 @@
 // Dialogue d'impression de l'application de bureau : un seul, monté dans le cadre,
 // ouvert par openPrint() depuis n'importe quelle page.
 import { computed, ref, watch } from 'vue'
-import { encodeHeader, inkColors, inkLevel, inkName, loadAddress, printJob, reasonsText, type PrinterInfo } from '../printer'
+import { encodeHeader, inkColors, inkLevel, inkName, loadAddress, printJob, progressText, reasonsText, type PrintStep, type PrinterInfo } from '../printer'
 import { desktopInvoke } from '../scanner'
 import Modal from './Modal.vue'
 
@@ -12,11 +12,16 @@ const loading = ref(false)
 const error = ref('')
 const sending = ref(false)
 const done = ref('')
+const step = ref<PrintStep | null>(null)
+const cancelled = ref(false)
 const copies = ref(1)
 const color = ref(false)
 const duplex = ref(false)
 
 const job = computed(() => printJob.value)
+const progress = computed(() => progressText(step.value))
+// L'annulation n'est plus possible une fois l'envoi à l'imprimante commencé.
+const cancellable = computed(() => sending.value && step.value?.etape !== 'envoi')
 const warnings = computed(() => reasonsText(info.value?.reasons ?? []))
 const stateText = computed(() => ({ idle: 'Prête', processing: 'Impression en cours', stopped: 'Arrêtée' })[info.value?.state ?? ''] ?? '')
 
@@ -47,24 +52,51 @@ async function documentBytes(j: NonNullable<typeof job.value>): Promise<Uint8Arr
   return new Uint8Array(await r.arrayBuffer())
 }
 
+// Pendant l'envoi, l'étape est lue toutes les 300 ms auprès de l'application.
+function watchProgress(): () => void {
+  const timer = setInterval(async () => {
+    const now = await invoke!<PrintStep | null>('print_progress').catch(() => null)
+    step.value = now
+    // Annulé avant que l'application ait pris le travail en charge : on redemande.
+    if (cancelled.value && now?.etape === 'pages') invoke!('print_cancel').catch(() => {})
+  }, 300)
+  return () => clearInterval(timer)
+}
+
 async function send() {
   const j = job.value
   if (!j || !invoke || !info.value) return
   sending.value = true
+  cancelled.value = false
+  step.value = null
   error.value = ''
+  const stop = watchProgress()
   try {
     const bytes = await documentBytes(j)
+    if (cancelled.value) throw new Error('Impression annulée.')
     const options = { copies: copies.value, color: info.value.color && color.value, duplex: duplex.value, title: j.title }
     await invoke<number>('print_document', bytes, { headers: { 'x-address': encodeHeader(loadAddress()), 'x-options': encodeHeader(options) } })
-    done.value = `« ${j.title} » est parti à l’imprimante${copies.value > 1 ? ` (${copies.value} exemplaires)` : ''}.`
+    if (printJob.value === j) done.value = `« ${j.title} » est parti à l’imprimante${copies.value > 1 ? ` (${copies.value} exemplaires)` : ''}.`
   } catch (e) {
-    error.value = why(e)
+    if (printJob.value === j) error.value = why(e)
   } finally {
+    stop()
     sending.value = false
+    step.value = null
   }
 }
 
-const close = () => !sending.value && (printJob.value = null)
+function cancel() {
+  cancelled.value = true
+  invoke?.('print_cancel').catch(() => {})
+}
+
+// Fermer pendant la préparation annule l'impression ; pendant l'envoi, la fenêtre reste ouverte.
+function close() {
+  if (sending.value && !cancellable.value) return
+  if (sending.value) cancel()
+  printJob.value = null
+}
 </script>
 
 <template>
@@ -97,12 +129,17 @@ const close = () => !sending.value && (printJob.value = null)
         </div>
         <label v-if="info.duplex" class="pd-check"><input v-model="duplex" type="checkbox" /> Recto verso</label>
       </form>
+      <div v-if="sending" class="pd-progress" role="status">
+        <span>{{ cancelled ? 'Annulation…' : progress.text }}</span>
+        <span class="pd-bar"><i :style="{ width: `${Math.round(progress.share * 100)}%` }" /></span>
+      </div>
       <p v-if="error" class="notice error" role="alert">{{ error }}</p>
 
       <div class="form-actions">
-        <button class="btn ghost" type="button" :disabled="sending" @click="close">{{ done ? 'Fermer' : 'Annuler' }}</button>
+        <button v-if="sending" class="btn ghost" type="button" :disabled="!cancellable || cancelled" @click="cancel">Annuler</button>
+        <button v-else class="btn ghost" type="button" @click="close">{{ done ? 'Fermer' : 'Annuler' }}</button>
         <button v-if="!done" class="btn" type="button" :disabled="!info || sending || copies < 1 || copies > 99" @click="send">
-          {{ sending ? 'Envoi…' : 'Imprimer' }}
+          {{ sending ? 'Impression…' : 'Imprimer' }}
         </button>
       </div>
     </div>
@@ -120,5 +157,7 @@ const close = () => !sending.value && (printJob.value = null)
 .pd-bar i { display: block; height: 100%; border-radius: 999px; }
 .pd-form { display: grid; gap: 16px; }
 .pd-form input[type='number'] { max-width: 120px; }
+.pd-progress { display: grid; gap: 6px; font-size: 14px; }
+.pd-progress .pd-bar i { background: var(--blue); transition: width 0.2s; }
 .pd-check { display: flex; gap: 8px; align-items: center; font-size: 14.5px; }
 </style>

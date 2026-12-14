@@ -56,6 +56,10 @@ pub struct Renderer {
 impl Renderer {
     /// Charge Pdfium depuis `dir` (pdfium.dll sous Windows, libpdfium.so sous Linux).
     pub fn load(dir: &Path) -> Result<Renderer> {
+        // Un dossier relatif ou vide ferait chercher la DLL par Windows ailleurs (dossier courant, PATH).
+        if !dir.is_absolute() {
+            return Err(Error::Unsupported(NO_ENGINE.into()));
+        }
         let _guard = LOADING.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pdfium) = PDFIUM.get() {
             return Ok(Renderer { pdfium });
@@ -66,12 +70,13 @@ impl Renderer {
         Ok(Renderer { pdfium })
     }
 
-    /// Rend chaque page sur une feuille A4 blanche, une à la fois ; rapporte le nombre de pages.
+    /// Rend chaque page sur une feuille A4 blanche, une à la fois (avec le nombre total de pages) ;
+    /// rapporte le nombre de pages.
     pub fn sheets(
         &self,
         pdf: &[u8],
         gray: bool,
-        each: &mut dyn FnMut(Sheet) -> Result<()>,
+        each: &mut dyn FnMut(Sheet, u16) -> Result<()>,
     ) -> Result<u16> {
         let unreadable = |_| Error::Unsupported(UNREADABLE.into());
         let doc = self
@@ -100,7 +105,7 @@ impl Renderer {
                 config = config.rotate(PdfPageRenderRotation::Degrees90, false);
             }
             let bitmap = page.render_with_config(&config).map_err(unreadable)?;
-            each(paste(&bitmap, &p, gray))?;
+            each(paste(&bitmap, &p, gray), count as u16)?;
         }
         Ok(count as u16)
     }

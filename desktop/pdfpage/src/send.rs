@@ -1,6 +1,9 @@
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::Serialize;
 
 use escl::{Error, Result};
 use ipp::raster::encode_page;
@@ -20,22 +23,49 @@ pub(crate) fn check_size(bytes: u64) -> Result<()> {
     Ok(())
 }
 
+/// Où en est une impression, pour l'afficher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "etape", rename_all = "lowercase")]
+pub enum Step {
+    /// Conversion : `fait` pages prêtes sur `total`.
+    Pages { fait: u16, total: u16 },
+    /// Envoi à l'imprimante : on ne peut plus annuler depuis l'application.
+    Envoi,
+}
+
+/// Suivi et annulation d'une impression.
+pub struct Progress<'a> {
+    /// Mis à `true` pour annuler ; lu entre deux pages et juste avant l'envoi.
+    pub cancel: &'a AtomicBool,
+    pub on_step: &'a (dyn Fn(Step) + Sync),
+}
+
+impl Progress<'_> {
+    fn check(&self) -> Result<()> {
+        if self.cancel.load(Ordering::SeqCst) {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+}
+
 /// Imprime un document : tel quel si l'imprimante le lit, sinon (PDF sur une imprimante PWG)
 /// rendu page par page dans un fichier temporaire, puis envoyé au fil de l'eau en un seul
-/// travail PWG Raster, exemplaires assemblés. Une seule page est en mémoire à la fois.
-/// `renderer` n'est appelé que si la conversion est nécessaire.
+/// travail PWG Raster, exemplaires assemblés. Une seule page est en mémoire à la fois, et le
+/// document n'est pas recopié. `renderer` n'est appelé que si la conversion est nécessaire.
+/// La conversion bloque un fil du moteur d'exécution : à appeler depuis un runtime multi-fil.
 pub async fn print(
     printer: &Printer,
     renderer: impl FnOnce() -> Result<Arc<Renderer>>,
-    document: Vec<u8>,
+    document: &[u8],
     options: &PrintOptions,
+    progress: &Progress<'_>,
 ) -> Result<i32> {
-    if !document.starts_with(b"%PDF-") {
-        return printer.print(&document, options).await;
-    }
-    let info = printer.info().await?;
-    if !info.needs_raster() {
-        return printer.print(&document, options).await;
+    let direct = !document.starts_with(b"%PDF-") || !printer.info().await?.needs_raster();
+    if direct {
+        progress.check()?;
+        (progress.on_step)(Step::Envoi);
+        return printer.print(document, options).await;
     }
     if !(1..=99).contains(&options.copies) {
         return Err(Error::Unsupported(
@@ -44,10 +74,11 @@ pub async fn print(
     }
     let renderer = renderer()?;
     let (gray, copies) = (!options.color, options.copies);
-    let pages =
-        tokio::task::spawn_blocking(move || render_to_file(&renderer, &document, gray, copies))
-            .await
-            .map_err(|_| Error::Protocol("la préparation des pages a échoué".into()))??;
+    let pages = tokio::task::block_in_place(|| {
+        render_to_file(&renderer, document, gray, copies, progress)
+    })?;
+    progress.check()?;
+    (progress.on_step)(Step::Envoi);
     printer.print_raster(pages.path(), copies, options).await
 }
 
@@ -58,6 +89,7 @@ fn render_to_file(
     pdf: &[u8],
     gray: bool,
     copies: u32,
+    progress: &Progress<'_>,
 ) -> Result<tempfile::NamedTempFile> {
     let io = |_| Error::Protocol("écriture des pages converties impossible".into());
     let mut file = tempfile::NamedTempFile::new().map_err(io)?;
@@ -65,12 +97,18 @@ fn render_to_file(
     let mut written = 0u64;
     {
         let mut out = BufWriter::new(file.as_file_mut());
-        renderer.sheets(pdf, gray, &mut |sheet| {
+        renderer.sheets(pdf, gray, &mut |sheet, total| {
+            progress.check()?;
             let page = encode_page(&sheet, 0);
             offsets.push(written);
             written += page.len() as u64;
             check_size(written * u64::from(copies))?;
-            out.write_all(&page).map_err(io)
+            out.write_all(&page).map_err(io)?;
+            (progress.on_step)(Step::Pages {
+                fait: offsets.len() as u16,
+                total,
+            });
+            Ok(())
         })?;
         out.flush().map_err(io)?;
     }

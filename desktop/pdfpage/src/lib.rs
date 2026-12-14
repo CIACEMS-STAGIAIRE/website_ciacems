@@ -5,4 +5,4 @@ mod render;
 mod send;
 
 pub use render::{MAX_PAGES, Placement, Renderer, SHEET_H, SHEET_W, fit};
-pub use send::print;
+pub use send::{Progress, Step, print};

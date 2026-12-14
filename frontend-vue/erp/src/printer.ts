@@ -88,3 +88,13 @@ export interface PrintJob {
 /** Un seul dialogue d'impression, monté dans le cadre de l'application. */
 export const printJob = ref<PrintJob | null>(null)
 export const openPrint = (job: PrintJob) => (printJob.value = job)
+
+/** Étape de l'impression en cours, telle que l'application de bureau la donne. */
+export type PrintStep = { etape: 'pages'; fait: number; total: number } | { etape: 'envoi' }
+
+/** Texte et part de la barre (0 à 1) pour l'étape en cours. */
+export function progressText(step: PrintStep | null): { text: string; share: number } {
+  if (step?.etape === 'envoi') return { text: 'Envoi à l’imprimante…', share: 1 }
+  if (step?.etape === 'pages' && step.total > 0) return { text: `Préparation des pages : ${step.fait} / ${step.total}`, share: step.fait / step.total }
+  return { text: 'Préparation…', share: 0 }
+}
