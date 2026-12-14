@@ -7,6 +7,7 @@ pub mod error;
 pub mod geo;
 pub mod mail;
 pub mod modules;
+pub mod pdfdoc;
 pub mod pdfsign;
 pub mod security;
 pub mod state;
@@ -23,7 +24,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{agenda, attendance, clients, dashboard, documents, leaves, projects, reports, sales, shortcuts, signatures, staff, vault},
+    modules::{agenda, attendance, clients, dashboard, documents, leaves, letters, projects, reports, sales, shortcuts, signatures, staff, vault},
     state::AppState,
 };
 
@@ -86,6 +87,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sales/{id}/payments/{payment_id}", axum::routing::delete(sales::documents::delete_payment))
         .route("/sales/{id}/fne", put(sales::documents::set_fne))
         .route("/sales/{id}/pdf", get(sales::pdf::download))
+        .route("/letters", get(letters::list).post(letters::create))
+        .route("/letters/{id}", get(letters::get).put(letters::update).delete(letters::delete))
+        .route("/letters/{id}/validate", post(letters::validate))
+        .route("/letters/{id}/pdf", get(letters::download))
+        .route("/letters/{id}/parapheur", post(letters::to_parapheur))
         .route("/agenda", get(agenda::list).post(agenda::create))
         .route("/agenda/feed", get(agenda::feed_status).post(agenda::new_feed))
         .route("/agenda/feed/{file}", get(agenda::feed))
