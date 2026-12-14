@@ -7,6 +7,7 @@ pub mod clients;
 pub mod dashboard;
 pub mod documents;
 pub mod leaves;
+pub mod notifications;
 pub mod letters;
 pub mod projects;
 pub mod reports;

@@ -6,6 +6,7 @@ import { appHost, awaitIcon, type AppShortcut } from '../../appLook'
 import AppMark from '../../components/AppMark.vue'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
+import NotificationBell from '../../components/NotificationBell.vue'
 import PinPad from '../../components/PinPad.vue'
 import SignDialog from '../../components/SignDialog.vue'
 import TodayAgenda from '../../components/TodayAgenda.vue'
@@ -187,6 +188,7 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
       </div>
       <div class="head-tools">
         <RouterLink to="/tableau-de-bord" class="btn dash-btn">Tableau de bord de l’entreprise <Icon name="right" :size="18" /></RouterLink>
+        <NotificationBell />
         <div ref="menuRef" class="who">
           <button class="who-btn" type="button" :aria-expanded="menuOpen" aria-haspopup="menu" :aria-label="`Compte de ${user.full_name}`" @click="menuOpen = !menuOpen">
             <span class="avatar">{{ initials }}</span>

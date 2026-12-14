@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { roleLabels } from '../../api'
 import Icon from '../../components/Icon.vue'
+import NotificationBell from '../../components/NotificationBell.vue'
 import { navFor } from '../../nav'
 import { currentUser, homeFor, signOut } from '../../session'
 
@@ -90,7 +91,7 @@ async function logout() {
         <header class="top">
           <div class="actions">
             <RouterLink v-if="['admin', 'direction', 'assistante'].includes(user.role)" to="/agenda" class="ibtn" title="Agenda du DG" aria-label="Agenda du DG"><Icon name="calendar" /></RouterLink>
-            <span class="ibtn" title="Notifications : bientôt disponibles"><Icon name="bell" /></span>
+            <NotificationBell />
             <div ref="menuRef" class="who">
               <button class="who-btn" type="button" :aria-expanded="menuOpen" aria-haspopup="menu" @click="menuOpen = !menuOpen">
                 <span class="avatar big">{{ initials }}</span>

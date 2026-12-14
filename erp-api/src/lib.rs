@@ -24,7 +24,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{agenda, attendance, clients, dashboard, documents, leaves, letters, projects, reports, sales, shortcuts, signatures, staff, vault},
+    modules::{agenda, attendance, clients, dashboard, documents, leaves, letters, notifications, projects, reports, sales, shortcuts, signatures, staff, vault},
     state::AppState,
 };
 
@@ -92,6 +92,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/letters/{id}/validate", post(letters::validate))
         .route("/letters/{id}/pdf", get(letters::download))
         .route("/letters/{id}/parapheur", post(letters::to_parapheur))
+        .route("/notifications", get(notifications::list))
         .route("/agenda", get(agenda::list).post(agenda::create))
         .route("/agenda/feed", get(agenda::feed_status).post(agenda::new_feed))
         .route("/agenda/feed/{file}", get(agenda::feed))
