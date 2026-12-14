@@ -16,6 +16,9 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./views/auth/AuthLayout.vue'),
     meta: { public: true },
     children: [
+      // « / » seul : ce cadre est déclaré en premier et l'emporterait, vide. On envoie à
+      // l'accueil de la personne connectée, sinon à la connexion (le garde fait le reste).
+      { path: '', redirect: () => (currentUser.value ? homeFor(currentUser.value.role) : '/connexion') },
       { path: 'connexion', component: () => import('./views/auth/SignIn.vue'), meta: { public: true, title: 'Connexion' } },
       { path: 'mot-de-passe-oublie', component: () => import('./views/auth/ForgotPassword.vue'), meta: { public: true, title: 'Mot de passe oublié' } },
       { path: 'bienvenue', component: () => import('./views/auth/SetPassword.vue'), props: { mode: 'invite' }, meta: { public: true, title: 'Bienvenue' } },
@@ -28,7 +31,6 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('./views/app/AppShell.vue'),
     children: [
-      { path: '', redirect: () => (currentUser.value ? homeFor(currentUser.value.role) : '/connexion') },
       { path: 'tableau-de-bord', component: () => import('./views/app/DirectionHome.vue'), meta: { roles: ['admin', 'direction'], title: 'Tableau de bord' } },
       { path: 'bureau', component: () => import('./views/app/AssistantDesk.vue'), meta: { roles: ['assistante'], title: 'Mon bureau' } },
       { path: 'mon-espace', component: () => import('./views/app/StaffHome.vue'), meta: { roles: ['employe', 'stagiaire'], title: 'Mon espace' } },
