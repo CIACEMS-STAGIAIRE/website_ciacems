@@ -5,13 +5,14 @@
 //! reçoit que ce qu'il demande, une image ou le PDF final.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use escl::{Capabilities, Page, Scanner, Settings, Status};
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::webview::NewWindowResponse;
-use tauri::{State, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
 
 const ERP: &str = "https://erp.ciacems.net/";
 
@@ -120,7 +121,7 @@ async fn printer_info(address: String) -> Result<ipp::PrinterInfo, String> {
 /// Le document arrive tel quel dans le corps de l'appel ; l'adresse et les options
 /// dans les en-têtes `x-address` et `x-options` (JSON, encodé pour l'URL).
 #[tauri::command]
-async fn print_document(request: Request<'_>) -> Result<i32, String> {
+async fn print_document(app: AppHandle, request: Request<'_>) -> Result<i32, String> {
     let InvokeBody::Raw(document) = request.body() else {
         return Err("Document absent.".into());
     };
@@ -138,7 +139,23 @@ async fn print_document(request: Request<'_>) -> Result<i32, String> {
     let options: ipp::PrintOptions = serde_json::from_str(&header("x-options")?)
         .map_err(|_| "Options d'impression illisibles.".to_string())?;
     let printer = ipp::Printer::connect(&header("x-address")?).map_err(text)?;
-    printer.print(document, &options).await.map_err(text)
+    // Le moteur PDF n'est chargé que si l'imprimante ne lit pas le PDF.
+    let engine = || {
+        let dir = app
+            .path()
+            .resource_dir()
+            .map(|d| pdfium_dir(&d))
+            .unwrap_or_default();
+        pdfpage::Renderer::load(&dir).map(Arc::new)
+    };
+    pdfpage::print(&printer, engine, document.clone(), &options)
+        .await
+        .map_err(text)
+}
+
+/// Pdfium est livré dans les ressources de l'application, sous `pdfium/`.
+fn pdfium_dir(resource_dir: &Path) -> PathBuf {
+    resource_dir.join("pdfium")
 }
 
 /// Décodage de `encodeURIComponent`.
@@ -235,5 +252,11 @@ mod tests {
         ] {
             assert!(!is_erp(&ko.parse().unwrap()), "{ko}");
         }
+    }
+
+    #[test]
+    fn moteur_dans_les_ressources() {
+        let dir = std::path::Path::new("C:/Program Files/CIACEMS ERP");
+        assert_eq!(pdfium_dir(dir), dir.join("pdfium"));
     }
 }
