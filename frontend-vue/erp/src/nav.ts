@@ -67,6 +67,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
           { label: 'Parapheur', icon: 'pen', to: '/parapheur' },
           { label: 'Documents', icon: 'file', to: '/documents' },
           { label: 'Nouveau document', icon: 'note', to: '/modeles' },
+          { label: 'Scanner', icon: 'scan', to: '/scanner' },
           { label: 'Courrier', icon: 'mail', to: '/documents?vue=courrier' },
           { label: 'Archives', icon: 'archive', to: '/documents?vue=archives' },
           { label: 'Rapport d’activité', icon: 'chart', to: '/rapports' },

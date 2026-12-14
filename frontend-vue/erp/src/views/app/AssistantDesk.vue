@@ -15,7 +15,7 @@ const tiles: { icon: IconName; name: string; text: string; to?: string }[] = [
   { icon: 'clock', name: 'Pointages', text: 'Qui est arrivé, qui est en retard aujourd’hui', to: '/pointages' },
   { icon: 'briefcase', name: 'Clients', text: 'Fiches, contacts et projets de chaque client', to: '/clients' },
   { icon: 'users', name: 'Personnel', text: 'Postes, contrats et périodes de stage', to: '/personnel' },
-  { icon: 'scan', name: 'Scanner', text: 'Numériser un courrier et le ranger directement dans le bon dossier' },
+  { icon: 'scan', name: 'Scanner', text: 'Numériser un courrier et le ranger directement dans le bon dossier', to: '/scanner' },
   { icon: 'printer', name: 'Imprimer', text: 'Envoyer un document à l’imprimante du bureau' },
 ]
 </script>
