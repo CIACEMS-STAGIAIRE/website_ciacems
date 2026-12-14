@@ -216,6 +216,10 @@ pub fn render(full: &Full, totals: &Totals) -> anyhow::Result<Vec<u8>> {
         }
         y -= 2.0;
     }
+    if let Some(rccm) = &company.rccm {
+        p.text(Font::Bold, 7.5, cx, y, &format!("RCCM {rccm}"), NAVY);
+        y -= 11.5;
+    }
     let contact: Vec<String> = [
         company.address.clone(),
         [company.phone.clone(), company.email.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ").into(),

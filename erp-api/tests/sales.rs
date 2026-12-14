@@ -376,3 +376,12 @@ async fn a_credit_note_stays_on_the_client_of_its_invoice(pool: PgPool) {
     assert_eq!(s, 200);
     assert_eq!(t.doc(credit).await["document"]["client_id"], t.client.as_str());
 }
+
+#[sqlx::test]
+async fn the_rccm_is_in_the_header_and_the_footer(pool: PgPool) {
+    let t = team(pool).await;
+    let id = t.issued_invoice().await;
+    let (_, _, body) = t.app.raw("GET", &format!("/api/sales/{id}/pdf"), None, vec![], &t.dg).await;
+    let text = lopdf::Document::load_mem(&body).unwrap().extract_text(&[1]).unwrap_or_default();
+    assert_eq!(text.matches("CI-ABJ-03-2024-M-44362").count(), 2, "{text}");
+}
