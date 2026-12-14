@@ -182,7 +182,7 @@ pub async fn unlock_user(
 }
 
 /// What an account left that must be kept: someone with any of these is disabled, not deleted.
-pub(crate) async fn traces(pool: &sqlx::PgPool, id: Uuid) -> AppResult<Vec<(String, i64)>> {
+pub(crate) async fn traces(conn: &mut sqlx::PgConnection, id: Uuid) -> AppResult<Vec<(String, i64)>> {
     let (parapheur, orders, documents, letters, sales): (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM signature_requests WHERE requested_by = $1 OR signer_id = $1),
                 (SELECT count(*) FROM expense_orders WHERE created_by = $1 OR advanced_by = $1),
@@ -191,7 +191,7 @@ pub(crate) async fn traces(pool: &sqlx::PgPool, id: Uuid) -> AppResult<Vec<(Stri
                 (SELECT count(*) FROM sales_documents WHERE created_by = $1 OR issued_by = $1)",
     )
     .bind(id)
-    .fetch_one(pool)
+    .fetch_one(conn)
     .await?;
     let kinds = [
         (parapheur, "demande au parapheur", "demandes au parapheur"),
@@ -210,7 +210,7 @@ pub(crate) async fn traces(pool: &sqlx::PgPool, id: Uuid) -> AppResult<Vec<(Stri
 pub async fn user_traces(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
     me.require(Role::Admin)?;
     target(&state, id).await?;
-    let found = traces(&state.pool, id).await?;
+    let found = traces(&mut *state.pool.acquire().await?, id).await?;
     let list: Vec<Value> = found.iter().map(|(label, count)| json!({ "label": label, "count": count })).collect();
     Ok(Json(json!({ "traces": list, "deletable": found.is_empty() })))
 }
@@ -247,7 +247,11 @@ pub async fn delete_user(
         return Err(AppError::BadRequest("Le mot de passe de votre compte est incorrect.".into()));
     }
     state.limiter.clear("delete_account_password", &me.id.to_string()).await?;
-    let found = traces(&state.pool, id).await?;
+    // The account row stays locked until the end: a document written meanwhile by this
+    // person waits, then either shows up below or fails cleanly once the account is gone.
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE").bind(id).execute(&mut *tx).await?;
+    let found = traces(&mut tx, id).await?;
     if !found.is_empty() {
         let labels: Vec<&str> = found.iter().map(|(l, _)| l.as_str()).collect();
         return Err(AppError::Conflict(format!(
@@ -256,8 +260,7 @@ pub async fn delete_user(
         )));
     }
     // Sick notes and other leave attachments are files: they go with the requests.
-    let leaves: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM leave_requests WHERE user_id = $1").bind(id).fetch_all(&state.pool).await?;
-    let mut tx = state.pool.begin().await?;
+    let leaves: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM leave_requests WHERE user_id = $1").bind(id).fetch_all(&mut *tx).await?;
     sqlx::query("UPDATE users SET created_by = NULL WHERE created_by = $1").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;

@@ -108,7 +108,11 @@ async function edit(a: Account) {
 async function saveEdit() {
   const a = editing.value!
   const emailChanged = editForm.value.email.toLowerCase() !== a.email.toLowerCase()
-  if ((emailChanged || editForm.value.role !== a.role) && !confirm(`Les sessions ouvertes de ${a.full_name} seront fermées. Continuer ?`)) return
+  const self = a.id === currentUser.value!.id
+  const warning = self
+    ? 'Vous serez déconnecté et devrez vous reconnecter avec la nouvelle adresse. Continuer ?'
+    : `Les sessions ouvertes de ${a.full_name} seront fermées. Continuer ?`
+  if ((emailChanged || editForm.value.role !== a.role) && !confirm(warning)) return
   saving.value = true
   editError.value = ''
   try {
@@ -281,7 +285,7 @@ const lastSeen = (d: string | null) =>
         </div>
       </template>
       <form v-else-if="traces" class="form-grid one" novalidate @submit.prevent="remove">
-        <p class="notice info">Tout ce qui appartient à {{ removing?.full_name }} sera effacé : pointages, congés, tâches, agenda, coffre-fort. C’est irréversible.</p>
+        <p class="notice info">Seront effacés : les pointages, congés et justificatifs, rapports d’activité, agendas abonnés et le coffre-fort de {{ removing?.full_name }}. Ses tâches et rendez-vous restent, sans auteur. C’est irréversible.</p>
         <label class="field"><span>Retapez le nom : <b>{{ removing?.full_name }}</b></span><input v-model="removeForm.full_name" autocomplete="off" /></label>
         <label class="field"><span>Votre mot de passe</span><input v-model="removeForm.password" type="password" autocomplete="current-password" /></label>
         <p v-if="removeError" class="notice error" role="alert">{{ removeError }}</p>

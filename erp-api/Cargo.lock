@@ -619,6 +619,7 @@ dependencies = [
  "http-body-util",
  "lettre",
  "lopdf",
+ "percent-encoding",
  "rand",
  "reqwest",
  "serde",
@@ -633,6 +634,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
  "zeroize",
 ]

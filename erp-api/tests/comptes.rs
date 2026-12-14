@@ -200,3 +200,23 @@ async fn suppression_de_soi_refusee(pool: PgPool) {
     assert_eq!(d.call(&dg_cookie, "GET", &format!("/api/admin/users/{dg}/traces"), None).await.0, 403);
     assert!(d.exists(d.employe_id).await);
 }
+
+#[sqlx::test]
+async fn piece_creee_pendant_la_suppression(pool: PgPool) {
+    let d = desk(pool).await;
+    let id = d.employe_id;
+    // A document is being written by this person while the administrator deletes the account.
+    let mut writing = d.app.state.pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO expense_orders (id, subject, beneficiary, payment_mode, created_by) VALUES (gen_random_uuid(), 'Essai', 'CIE', 'especes', $1)")
+        .bind(id)
+        .execute(&mut *writing)
+        .await
+        .unwrap();
+    let (deleted, ()) = tokio::join!(d.delete(&d.admin, id, "Test Personne", GOOD), async {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        writing.commit().await.unwrap();
+    });
+    assert_eq!(deleted.0, 409, "{}", deleted.1);
+    assert!(d.exists(id).await);
+    assert_eq!(d.count("SELECT count(*) FROM expense_orders WHERE created_by = $1", id).await, 1);
+}

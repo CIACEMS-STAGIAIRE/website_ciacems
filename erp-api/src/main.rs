@@ -113,6 +113,19 @@ async fn remise_a_zero(state: AppState, args: &[String]) -> Result<()> {
         state.config.documents_dir.join(".sauvegardes").display()
     );
     println!();
+    // Invitations not yet used are cancelled with the rest: say who will need a new one.
+    let pending: Vec<(String, String)> = sqlx::query_as(
+        "SELECT full_name, email FROM users WHERE is_active AND password_hash IS NULL ORDER BY full_name",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    if !pending.is_empty() {
+        println!("Invitations en attente annulées (à renvoyer depuis la page Comptes) :");
+        for (name, email) in &pending {
+            println!("  - {name} <{email}>");
+        }
+    }
+    println!();
     println!("Tapez {PHRASE} pour confirmer :");
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).context("lecture de la confirmation")?;
@@ -124,8 +137,18 @@ async fn remise_a_zero(state: AppState, args: &[String]) -> Result<()> {
     let (saved, report) = reset::run(&state, &url, accounts).await?;
     println!("Sauvegarde : {}", saved.display());
     println!(
-        "Terminé : {} fichier(s) et {} compte(s) effacés. Téléchargez la sauvegarde hors du serveur.",
+        "Terminé : {} fichier(s) et {} compte(s) effacés.",
         report.files_deleted, report.accounts_deleted
     );
+    if !report.files_failed.is_empty() {
+        println!("Non effacés (à supprimer à la main) :");
+        for f in &report.files_failed {
+            println!("  - {f}");
+        }
+    }
+    println!();
+    println!("La sauvegarde contient toute la base et une copie des documents.");
+    println!("Téléchargez-la hors du serveur, puis supprimez-la :");
+    println!("  rm -r {}", saved.display());
     Ok(())
 }

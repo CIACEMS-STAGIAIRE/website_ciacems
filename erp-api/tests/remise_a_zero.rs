@@ -72,6 +72,9 @@ async fn les_essais_sont_effaces(pool: PgPool) {
         let expected = if *table == "auth_events" { 1 } else { 0 };
         assert_eq!(rows(&app, table).await, expected, "{table}");
     }
+    // The internal counters start again too: the only log line is number 1.
+    let first: i64 = sqlx::query_scalar("SELECT id FROM auth_events").fetch_one(&app.state.pool).await.unwrap();
+    assert_eq!(first, 1);
     let kind: String = sqlx::query_scalar("SELECT kind || ' / ' || detail FROM auth_events").fetch_one(&app.state.pool).await.unwrap();
     assert_eq!(kind, "remise_a_zero / comptes effacés : non");
     assert_eq!(rows(&app, "users").await, 3);
@@ -143,4 +146,20 @@ async fn sauvegarde_complete(pool: PgPool) {
     let list = String::from_utf8_lossy(&list.stdout);
     assert!(list.contains("a.pdf"), "{list}");
     assert!(!list.contains(".sauvegardes"), "{list}");
+    // Only the API's own account reads the backups.
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: std::path::PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(dir.join(".sauvegardes")), 0o700);
+    assert_eq!(mode(saved.clone()), 0o700);
+    assert_eq!(mode(saved.join("base.dump")), 0o600);
+    assert_eq!(mode(saved.join("documents.tar.gz")), 0o600);
+}
+
+#[test]
+fn mot_de_passe_hors_de_la_ligne_de_commande() {
+    assert_eq!(
+        reset::split_password("postgres://erp:p%40ss%3Aw@db.local:5432/erp?sslmode=disable"),
+        ("postgres://erp@db.local:5432/erp?sslmode=disable".to_string(), Some("p@ss:w".to_string()))
+    );
+    assert_eq!(reset::split_password("postgres://erp@db/erp"), ("postgres://erp@db/erp".to_string(), None));
 }
