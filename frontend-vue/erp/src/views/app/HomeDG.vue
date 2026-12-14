@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, ApiError, roleLabels } from '../../api'
-import { appHost, appInitials, appTone } from '../../appLook'
+import { appHost, awaitIcon, type AppShortcut } from '../../appLook'
+import AppMark from '../../components/AppMark.vue'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import PinPad from '../../components/PinPad.vue'
@@ -27,11 +28,7 @@ interface Dashboard {
   leaves_to_decide: number
   on_leave_today: number
 }
-interface Shortcut {
-  id: string
-  label: string
-  url: string
-}
+type Shortcut = AppShortcut
 interface VaultStatus {
   configured: boolean
   initialized: boolean
@@ -118,8 +115,13 @@ async function addShortcut() {
   saving.value = true
   formError.value = ''
   try {
-    shortcuts.value.push(await api<Shortcut>('/shortcuts', { body: form.value }))
+    const s = await api<Shortcut>('/shortcuts', { body: form.value })
+    shortcuts.value.push(s)
     addOpen.value = false
+    // Le logo est cherché par le serveur en arrière-plan.
+    void awaitIcon(s.id, () => api<{ shortcuts: Shortcut[] }>('/shortcuts').then((r) => r.shortcuts)).then((found) => {
+      if (found) shortcuts.value = shortcuts.value.map((x) => (x.id === found.id ? found : x))
+    })
   } catch (e) {
     formError.value = e instanceof ApiError ? e.message : 'Enregistrement impossible.'
   } finally {
@@ -226,7 +228,7 @@ const idleMinutes = computed(() => Math.round((vault.value?.idle_seconds ?? 300)
           </div>
           <div v-else class="apps">
             <a v-for="s in shortcuts" :key="s.id" class="app" :href="s.url" target="_blank" rel="noopener noreferrer" :title="s.url">
-              <span class="mark" :style="appTone(s.label)">{{ appInitials(s.label) }}</span>
+              <AppMark :id="s.id" :label="s.label" :has-icon="s.has_icon" :icon-version="s.icon_version" />
               <b>{{ s.label }}</b>
               <small>{{ appHost(s.url) }}</small>
             </a>

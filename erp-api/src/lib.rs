@@ -77,6 +77,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/shortcuts", get(shortcuts::list).post(shortcuts::create))
         .route("/shortcuts/order", post(shortcuts::reorder))
         .route("/shortcuts/{id}", put(shortcuts::update).delete(shortcuts::delete))
+        .route("/shortcuts/{id}/icon", get(shortcuts::icon).post(shortcuts::refresh_icon))
         .route("/vault", get(vault::status))
         .route("/vault/setup", post(vault::setup))
         .route("/vault/unlock", post(vault::unlock))

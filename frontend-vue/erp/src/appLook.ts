@@ -29,3 +29,26 @@ export function appHost(url: string): string {
     return url
   }
 }
+
+export interface AppShortcut {
+  id: string
+  label: string
+  url: string
+  position?: number
+  has_icon: boolean
+  icon_version: number | null
+}
+
+/**
+ * Le serveur cherche le logo d'un nouveau raccourci en arrière-plan : on redemande la liste
+ * quelques secondes plus tard pour l'afficher dès qu'il est trouvé.
+ */
+export async function awaitIcon(id: string, load: () => Promise<AppShortcut[]>): Promise<AppShortcut | null> {
+  for (const delay of [1500, 3000, 6000]) {
+    await new Promise((r) => setTimeout(r, delay))
+    const s = (await load().catch(() => [])).find((x) => x.id === id)
+    if (!s) return null
+    if (s.has_icon) return s
+  }
+  return null
+}
