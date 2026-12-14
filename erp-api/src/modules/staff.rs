@@ -13,10 +13,12 @@ use uuid::Uuid;
 
 use super::{one_of, opt_text, req_text, require_manager, require_roles};
 use crate::{
-    auth::{CurrentUser, session},
+    auth::{CurrentUser, handlers::issue_password_token, session},
     error::{AppError, AppResult},
+    mail::templates,
+    security::client::Client,
     state::AppState,
-    users::Role,
+    users::{self, Role, audit, looks_like_email, normalize_email},
 };
 
 const CONTRACTS: &[&str] = &["cdi", "cdd", "stage", "consultant"];
@@ -72,6 +74,9 @@ pub struct StaffInput {
     /// Printed in expense order numbers. Sent by the staff page with the rest.
     #[serde(default)]
     pub initials: Option<String>,
+    /// Absent: unchanged. A new address closes the person's sessions.
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 /// 2 to 4 letters, stored in capitals; empty clears them.
@@ -88,6 +93,7 @@ fn initials(raw: Option<String>) -> AppResult<Option<String>> {
 pub async fn update(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Path(id): Path<Uuid>,
     Json(i): Json<StaffInput>,
 ) -> AppResult<StatusCode> {
@@ -105,6 +111,9 @@ pub async fn update(
     };
     let previous: Option<(String,)> = sqlx::query_as("SELECT role FROM users WHERE id = $1").bind(id).fetch_optional(&state.pool).await?;
     let (previous_role,) = previous.ok_or(AppError::NotFound)?;
+    if let Some(email) = i.email.as_deref() {
+        change_email(&state, &me, &client, id, email).await?;
+    }
     sqlx::query(
         "UPDATE users SET full_name = $2, role = $3, job_title = $4, department = $5, phone = $6, contract = $7,
                 start_date = $8, end_date = $9, initials = $10, updated_at = now()
@@ -127,6 +136,35 @@ pub async fn update(
         session::revoke_all(&state, id, None).await?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A new address: the old sign-in links and sessions stop working. Someone who never chose
+/// a password gets a fresh invitation at the new address.
+async fn change_email(state: &AppState, me: &CurrentUser, client: &Client, id: Uuid, raw: &str) -> AppResult<()> {
+    let email = normalize_email(raw);
+    if !looks_like_email(&email) {
+        return Err(AppError::BadRequest("Adresse email invalide.".into()));
+    }
+    let user = users::find_by_id(&state.pool, id).await?.ok_or(AppError::NotFound)?;
+    if user.email == email {
+        return Ok(());
+    }
+    let r = sqlx::query("UPDATE users SET email = $2, updated_at = now() WHERE id = $1").bind(id).bind(&email).execute(&state.pool).await;
+    match r {
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+            return Err(AppError::Conflict("Un compte existe déjà avec cette adresse email.".into()));
+        }
+        r => r?,
+    };
+    sqlx::query("UPDATE password_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL").bind(id).execute(&state.pool).await?;
+    session::revoke_all(state, id, None).await?;
+    let detail = format!("{} → {} par {}", user.email, email, me.email);
+    audit(&state.pool, Some(id), Some(&email), "email_changed", client, Some(&detail)).await?;
+    if user.password_hash.is_none() && user.is_active {
+        let link = issue_password_token(state, id, "invite").await?;
+        state.mailer.send(templates::invitation(&email, &user.full_name, &link, state.config.invite_ttl.as_secs() / 3600));
+    }
+    Ok(())
 }
 
 #[derive(Serialize, FromRow)]
