@@ -1,0 +1,398 @@
+//! Expense orders: drafts written by the assistant, then numbered and sent to the parapheur.
+//! The state shown (`etat`) mixes the order's own status with its signature request's.
+
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::StatusCode,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{FromRow, PgConnection};
+use time::{Date, OffsetDateTime};
+use uuid::Uuid;
+
+use super::{ROLES_READ, ROLES_WRITE};
+use crate::{
+    auth::CurrentUser,
+    error::{AppError, AppResult},
+    modules::{one_of, req_text, require_roles},
+    state::AppState,
+};
+
+pub const MAX_LINES: usize = 30;
+pub const MAX_AMOUNT: i64 = 999_999_999_999;
+pub const PAYMENT_MODES: &[&str] = &["especes", "mobile_money", "virement"];
+
+/// State shown: brouillon, au_parapheur, refuse, a_payer, paye, annule.
+macro_rules! etat_sql {
+    () => {
+        "CASE WHEN o.status = 'envoye' THEN
+               CASE s.status WHEN 'signe' THEN 'a_payer' WHEN 'refuse' THEN 'refuse' ELSE 'au_parapheur' END
+             ELSE o.status END"
+    };
+}
+
+macro_rules! select {
+    ($rest:literal) => {
+        concat!(
+            "SELECT o.id, o.status, ", etat_sql!(), " AS etat, o.number, o.subject, o.beneficiary, o.payment_mode,
+                    o.advanced_by, a.full_name AS advanced_by_name, o.urgent, o.numbered_on,
+                    (SELECT coalesce(sum(l.amount), 0)::bigint FROM expense_lines l WHERE l.order_id = o.id) AS total,
+                    ARRAY(SELECT DISTINCT st.name FROM expense_lines l JOIN expense_structures st ON st.id = l.structure_id
+                          WHERE l.order_id = o.id ORDER BY st.name) AS structures,
+                    o.signature_request_id, s.reference AS signature_reference, s.decision_comment, s.document_id AS signed_document_id,
+                    o.cancel_reason, c.full_name AS created_by_name, o.created_by, o.created_at, o.updated_at
+             FROM expense_orders o
+             LEFT JOIN signature_requests s ON s.id = o.signature_request_id
+             LEFT JOIN users a ON a.id = o.advanced_by
+             LEFT JOIN users c ON c.id = o.created_by ",
+            $rest
+        )
+    };
+}
+
+#[derive(FromRow, Serialize, Clone)]
+pub struct Order {
+    pub id: Uuid,
+    pub status: String,
+    pub etat: String,
+    pub number: Option<String>,
+    pub subject: String,
+    pub beneficiary: String,
+    pub payment_mode: String,
+    pub advanced_by: Option<Uuid>,
+    pub advanced_by_name: Option<String>,
+    pub urgent: bool,
+    pub numbered_on: Option<Date>,
+    pub total: i64,
+    pub structures: Vec<String>,
+    pub signature_request_id: Option<Uuid>,
+    pub signature_reference: Option<String>,
+    pub decision_comment: Option<String>,
+    pub signed_document_id: Option<Uuid>,
+    pub cancel_reason: Option<String>,
+    pub created_by_name: Option<String>,
+    #[serde(skip)]
+    pub created_by: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(FromRow, Serialize, Clone)]
+pub struct Line {
+    pub label: String,
+    pub structure_id: Uuid,
+    pub structure: String,
+    pub category_id: Uuid,
+    pub category: String,
+    pub amount: i64,
+}
+
+#[derive(FromRow, Serialize, Clone)]
+pub struct Attachment {
+    pub id: Uuid,
+    pub file_name: String,
+    pub mime: String,
+    pub size_bytes: i64,
+}
+
+pub(crate) async fn fetch(state: &AppState, id: Uuid) -> AppResult<Order> {
+    sqlx::query_as(select!("WHERE o.id = $1"))
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+pub(crate) async fn lines(state: &AppState, id: Uuid) -> AppResult<Vec<Line>> {
+    Ok(sqlx::query_as(
+        "SELECT l.label, l.structure_id, st.name AS structure, l.category_id, ca.name AS category, l.amount
+         FROM expense_lines l
+         JOIN expense_structures st ON st.id = l.structure_id
+         JOIN expense_categories ca ON ca.id = l.category_id
+         WHERE l.order_id = $1 ORDER BY l.position",
+    )
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await?)
+}
+
+pub(crate) async fn attachments(state: &AppState, id: Uuid) -> AppResult<Vec<Attachment>> {
+    Ok(sqlx::query_as("SELECT id, file_name, mime, size_bytes FROM expense_attachments WHERE order_id = $1 ORDER BY created_at, file_name")
+        .bind(id)
+        .fetch_all(&state.pool)
+        .await?)
+}
+
+/// The order with its lines and supporting documents.
+pub(crate) async fn full(state: &AppState, id: Uuid) -> AppResult<Value> {
+    let o = fetch(state, id).await?;
+    let mut v = json!(o);
+    v["lines"] = json!(lines(state, id).await?);
+    v["attachments"] = json!(attachments(state, id).await?);
+    Ok(v)
+}
+
+pub(crate) fn frozen() -> AppError {
+    AppError::Conflict("Cet ordre de dépense est signé ou annulé : il ne change plus.".into())
+}
+
+/// Drafts and orders sent back by the DG can still change.
+pub(crate) fn editable(o: &Order) -> bool {
+    matches!(o.etat.as_str(), "brouillon" | "refuse")
+}
+
+#[derive(Deserialize)]
+pub struct ListQuery {
+    pub etat: Option<String>,
+    pub year: Option<i32>,
+    pub q: Option<String>,
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<Value>> {
+    require_roles(&me, ROLES_READ)?;
+    let etat = q.etat.filter(|e| !e.is_empty() && e != "tous");
+    let search =
+        q.q.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{}%", s.replace(['%', '_', '\\'], "")));
+    let rows: Vec<Order> = sqlx::query_as(select!(
+        "WHERE ($1::text IS NULL OR (CASE WHEN o.status = 'envoye' THEN
+                    CASE s.status WHEN 'signe' THEN 'a_payer' WHEN 'refuse' THEN 'refuse' ELSE 'au_parapheur' END
+                  ELSE o.status END) = $1)
+           AND ($2::int IS NULL OR EXTRACT(year FROM coalesce(o.numbered_on, o.created_at::date))::int = $2)
+           AND ($3::text IS NULL OR o.subject ILIKE $3 OR o.beneficiary ILIKE $3 OR o.number ILIKE $3
+                OR EXISTS (SELECT 1 FROM expense_lines l WHERE l.order_id = o.id AND l.label ILIKE $3))
+         ORDER BY o.urgent DESC, coalesce(o.numbered_on, o.created_at::date) DESC, o.created_at DESC
+         LIMIT 500"
+    ))
+    .bind(etat)
+    .bind(q.year)
+    .bind(search)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(json!({ "orders": rows })))
+}
+
+pub async fn get(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    require_roles(&me, ROLES_READ)?;
+    Ok(Json(json!({ "order": full(&state, id).await? })))
+}
+
+#[derive(Deserialize)]
+pub struct LineInput {
+    pub label: String,
+    pub structure_id: Uuid,
+    pub category_id: Uuid,
+    pub amount: i64,
+}
+
+#[derive(Deserialize)]
+pub struct OrderInput {
+    pub subject: String,
+    pub beneficiary: String,
+    pub payment_mode: String,
+    pub advanced_by: Option<Uuid>,
+    #[serde(default)]
+    pub urgent: bool,
+    #[serde(default)]
+    pub lines: Vec<LineInput>,
+}
+
+struct Checked {
+    subject: String,
+    beneficiary: String,
+    payment_mode: String,
+    advanced_by: Option<Uuid>,
+    urgent: bool,
+    lines: Vec<(String, Uuid, Uuid, i64)>,
+}
+
+fn bad(msg: &str) -> AppError {
+    AppError::BadRequest(msg.to_owned())
+}
+
+async fn checked(state: &AppState, i: OrderInput) -> AppResult<Checked> {
+    let subject = req_text(i.subject, 200, "L'objet")?;
+    let beneficiary = req_text(i.beneficiary, 200, "Le bénéficiaire")?;
+    let payment_mode = one_of(&i.payment_mode, PAYMENT_MODES, "Mode de paiement")?;
+    if let Some(u) = i.advanced_by {
+        let found: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM users WHERE id = $1 AND is_active")
+                .bind(u)
+                .fetch_optional(&state.pool)
+                .await?;
+        found.ok_or_else(|| bad("Personne introuvable."))?;
+    }
+    if i.lines.is_empty() {
+        return Err(bad("Ajoutez au moins une ligne."));
+    }
+    if i.lines.len() > MAX_LINES {
+        return Err(bad("30 lignes au plus par ordre de dépense."));
+    }
+    let mut lines = Vec::with_capacity(i.lines.len());
+    for l in i.lines {
+        let label = req_text(l.label, 200, "Le libellé")?;
+        if !(1..=MAX_AMOUNT).contains(&l.amount) {
+            return Err(bad("Montant invalide."));
+        }
+        let s: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM expense_structures WHERE id = $1 AND active)",
+        )
+        .bind(l.structure_id)
+        .fetch_one(&state.pool)
+        .await?;
+        if !s {
+            return Err(bad("Structure inconnue ou désactivée."));
+        }
+        let c: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM expense_categories WHERE id = $1 AND active)",
+        )
+        .bind(l.category_id)
+        .fetch_one(&state.pool)
+        .await?;
+        if !c {
+            return Err(bad("Catégorie inconnue ou désactivée."));
+        }
+        lines.push((label, l.structure_id, l.category_id, l.amount));
+    }
+    Ok(Checked {
+        subject,
+        beneficiary,
+        payment_mode,
+        advanced_by: i.advanced_by,
+        urgent: i.urgent,
+        lines,
+    })
+}
+
+async fn write_lines(
+    tx: &mut PgConnection,
+    id: Uuid,
+    lines: &[(String, Uuid, Uuid, i64)],
+) -> AppResult<()> {
+    sqlx::query("DELETE FROM expense_lines WHERE order_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    for (n, (label, structure, category, amount)) in lines.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO expense_lines (id, order_id, position, label, structure_id, category_id, amount) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(id)
+        .bind(n as i32 + 1)
+        .bind(label)
+        .bind(structure)
+        .bind(category)
+        .bind(amount)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    Json(input): Json<OrderInput>,
+) -> AppResult<(StatusCode, Json<Value>)> {
+    require_roles(&me, ROLES_WRITE)?;
+    let c = checked(&state, input).await?;
+    let id = Uuid::new_v4();
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO expense_orders (id, subject, beneficiary, payment_mode, advanced_by, urgent, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7)",
+    )
+    .bind(id)
+    .bind(&c.subject)
+    .bind(&c.beneficiary)
+    .bind(&c.payment_mode)
+    .bind(c.advanced_by)
+    .bind(c.urgent)
+    .bind(me.id)
+    .execute(&mut *tx)
+    .await?;
+    write_lines(&mut tx, id, &c.lines).await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "order": full(&state, id).await? })),
+    ))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<OrderInput>,
+) -> AppResult<Json<Value>> {
+    require_roles(&me, ROLES_WRITE)?;
+    let current = fetch(&state, id).await?;
+    if !editable(&current) {
+        return Err(frozen());
+    }
+    let c = checked(&state, input).await?;
+    let mut tx = state.pool.begin().await?;
+    // Same state as read above (a signature in between freezes the order).
+    let done = sqlx::query(
+        "UPDATE expense_orders o SET subject = $2, beneficiary = $3, payment_mode = $4, advanced_by = $5, urgent = $6, updated_by = $7, updated_at = now()
+         WHERE o.id = $1 AND (o.status = 'brouillon'
+               OR (o.status = 'envoye' AND EXISTS (SELECT 1 FROM signature_requests s WHERE s.id = o.signature_request_id AND s.status = 'refuse')))",
+    )
+    .bind(id)
+    .bind(&c.subject)
+    .bind(&c.beneficiary)
+    .bind(&c.payment_mode)
+    .bind(c.advanced_by)
+    .bind(c.urgent)
+    .bind(me.id)
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(frozen());
+    }
+    write_lines(&mut tx, id, &c.lines).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "order": full(&state, id).await? })))
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    require_roles(&me, ROLES_WRITE)?;
+    fetch(&state, id).await?;
+    let files: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM expense_attachments WHERE order_id = $1")
+            .bind(id)
+            .fetch_all(&state.pool)
+            .await?;
+    let done = sqlx::query("DELETE FROM expense_orders WHERE id = $1 AND status = 'brouillon'")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::Conflict(
+            "Seul un brouillon se supprime. Un ordre numéroté s'annule, avec un motif.".into(),
+        ));
+    }
+    for f in files {
+        let _ = tokio::fs::remove_file(super::attachments_dir(&state).join(f.to_string())).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

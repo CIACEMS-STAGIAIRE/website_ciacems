@@ -238,3 +238,222 @@ async fn employe_exclu(pool: PgPool) {
     );
     let _ = (&o.dg, o.dg_id);
 }
+
+// ---------------------------------------------------------------------------------------
+// Task 2: drafts.
+
+impl Office {
+    /// A two-line order: internet for CIACEMS, a tax for Tingrela.
+    async fn body(&self) -> Value {
+        json!({
+            "subject": "Dépenses de fonctionnement mars",
+            "beneficiary": "Orange CI et DGI",
+            "payment_mode": "especes",
+            "urgent": false,
+            "lines": [
+                { "label": "Internet mars", "structure_id": self.id_of("structures", "CIACEMS").await,
+                  "category_id": self.id_of("categories", "Internet et téléphone").await, "amount": 30000 },
+                { "label": "Impôt synthétique", "structure_id": self.id_of("structures", "Tingrela").await,
+                  "category_id": self.id_of("categories", "Impôts et taxes").await, "amount": 120000 },
+            ]
+        })
+    }
+    async fn draft(&self) -> Value {
+        let body = self.body().await;
+        let (s, b) = self
+            .call(&self.assistante, "POST", "/api/depenses", Some(body))
+            .await;
+        assert_eq!(s, 201, "{b}");
+        b["order"].clone()
+    }
+}
+
+fn id(order: &Value) -> String {
+    order["id"].as_str().unwrap().to_owned()
+}
+
+#[sqlx::test]
+async fn brouillon_cree_et_relu(pool: PgPool) {
+    let o = office(pool).await;
+    let d = o.draft().await;
+    assert_eq!(d["etat"], "brouillon");
+    assert_eq!(d["number"], Value::Null);
+    assert_eq!(d["total"], 150000);
+    assert_eq!(d["lines"][1]["structure"], "Tingrela");
+    assert_eq!(d["lines"][0]["category"], "Internet et téléphone");
+    assert_eq!(d["created_by_name"], "Test Personne");
+    let (s, b) = o
+        .call(&o.dg, "GET", &format!("/api/depenses/{}", id(&d)), None)
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(b["order"]["total"], 150000);
+    assert_eq!(
+        o.call(&o.admin, "GET", &format!("/api/depenses/{}", id(&d)), None)
+            .await
+            .0,
+        403
+    );
+    assert_eq!(o.call(&o.admin, "GET", "/api/depenses", None).await.0, 403);
+}
+
+#[sqlx::test]
+async fn lignes_et_montants_valides(pool: PgPool) {
+    let o = office(pool).await;
+    let base = o.body().await;
+    let refused = |mutate: &dyn Fn(&mut Value)| {
+        let mut b = base.clone();
+        mutate(&mut b);
+        b
+    };
+    let line = base["lines"][0].clone();
+    let cases: Vec<(Value, &str)> = vec![
+        (
+            refused(&|b| b["lines"] = json!([])),
+            "Ajoutez au moins une ligne.",
+        ),
+        (
+            refused(&|b| b["lines"] = json!(vec![line.clone(); 31])),
+            "30 lignes au plus par ordre de dépense.",
+        ),
+        (
+            refused(&|b| b["lines"][0]["amount"] = json!(0)),
+            "Montant invalide.",
+        ),
+        (
+            refused(&|b| b["lines"][0]["amount"] = json!(1_000_000_000_000i64)),
+            "Montant invalide.",
+        ),
+    ];
+    for (body, message) in cases {
+        let (s, b) = o
+            .call(&o.assistante, "POST", "/api/depenses", Some(body))
+            .await;
+        assert_eq!(
+            (s, b["error"].as_str().unwrap_or_default()),
+            (422, message),
+            "{b}"
+        );
+    }
+    let cpmt = o.id_of("structures", "CPMT").await;
+    o.call(
+        &o.admin,
+        "PUT",
+        &format!("/api/depenses/structures/{cpmt}"),
+        Some(json!({ "name": "CPMT", "active": false })),
+    )
+    .await;
+    let body = refused(&|b| b["lines"][0]["structure_id"] = json!(cpmt));
+    let (s, b) = o
+        .call(&o.assistante, "POST", "/api/depenses", Some(body))
+        .await;
+    assert_eq!(
+        (s, b["error"].as_str().unwrap_or_default()),
+        (422, "Structure inconnue ou désactivée.")
+    );
+}
+
+#[sqlx::test]
+async fn seule_l_assistante_ecrit(pool: PgPool) {
+    let o = office(pool).await;
+    let d = o.draft().await;
+    let body = o.body().await;
+    assert_eq!(
+        o.call(&o.dg, "POST", "/api/depenses", Some(body.clone()))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        o.call(
+            &o.dg,
+            "PUT",
+            &format!("/api/depenses/{}", id(&d)),
+            Some(body)
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        o.call(&o.dg, "DELETE", &format!("/api/depenses/{}", id(&d)), None)
+            .await
+            .0,
+        403
+    );
+}
+
+#[sqlx::test]
+async fn modifier_et_supprimer_un_brouillon(pool: PgPool) {
+    let o = office(pool).await;
+    let d = o.draft().await;
+    let mut body = o.body().await;
+    body["lines"] = json!([body["lines"][1].clone()]);
+    body["advanced_by"] = json!(o.assistante_id);
+    let (s, b) = o
+        .call(
+            &o.assistante,
+            "PUT",
+            &format!("/api/depenses/{}", id(&d)),
+            Some(body),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["order"]["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(b["order"]["total"], 120000);
+    assert_eq!(b["order"]["advanced_by_name"], "Test Personne");
+    assert_eq!(
+        o.call(
+            &o.assistante,
+            "DELETE",
+            &format!("/api/depenses/{}", id(&d)),
+            None
+        )
+        .await
+        .0,
+        204
+    );
+    assert_eq!(
+        o.call(
+            &o.assistante,
+            "GET",
+            &format!("/api/depenses/{}", id(&d)),
+            None
+        )
+        .await
+        .0,
+        404
+    );
+}
+
+#[sqlx::test]
+async fn liste_filtree(pool: PgPool) {
+    let o = office(pool).await;
+    o.draft().await;
+    let mut other = o.body().await;
+    other["subject"] = json!("Recharge CIE");
+    other["beneficiary"] = json!("CIE");
+    other["lines"] = json!([{ "label": "Recharge compteur", "structure_id": o.id_of("structures", "CPDK").await,
+                               "category_id": o.id_of("categories", "Électricité et eau").await, "amount": 25000 }]);
+    assert_eq!(
+        o.call(&o.assistante, "POST", "/api/depenses", Some(other))
+            .await
+            .0,
+        201
+    );
+    let (_, b) = o
+        .call(&o.dg, "GET", "/api/depenses?etat=brouillon", None)
+        .await;
+    assert_eq!(b["orders"].as_array().unwrap().len(), 2);
+    let (_, b) = o.call(&o.dg, "GET", "/api/depenses?q=CIE", None).await;
+    assert_eq!(b["orders"].as_array().unwrap().len(), 1);
+    assert_eq!(b["orders"][0]["subject"], "Recharge CIE");
+    assert_eq!(b["orders"][0]["structures"], json!(["CPDK"]));
+    let (_, b) = o
+        .call(&o.dg, "GET", "/api/depenses?q=synthétique", None)
+        .await;
+    assert_eq!(b["orders"].as_array().unwrap().len(), 1);
+    let (_, b) = o
+        .call(&o.dg, "GET", "/api/depenses?etat=a_payer", None)
+        .await;
+    assert_eq!(b["orders"].as_array().unwrap().len(), 0);
+}

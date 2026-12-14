@@ -87,6 +87,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sales/{id}/payments/{payment_id}", axum::routing::delete(sales::documents::delete_payment))
         .route("/sales/{id}/fne", put(sales::documents::set_fne))
         .route("/sales/{id}/pdf", get(sales::pdf::download))
+        .route("/depenses", get(depenses::orders::list).post(depenses::orders::create))
+        .route("/depenses/{id}", get(depenses::orders::get).put(depenses::orders::update).delete(depenses::orders::delete))
         .route("/depenses/parametres", get(depenses::settings::get))
         .route("/depenses/numero", put(depenses::settings::set_next_number))
         .route("/depenses/structures", post(depenses::settings::add_structure))
