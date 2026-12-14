@@ -94,3 +94,95 @@ async fn email_modifie_avant_le_premier_mot_de_passe(pool: PgPool) {
     assert_eq!((old, fresh), (1, 1));
     assert_eq!(d.app.emails_to("yao.k@ciacems.net"), 1);
 }
+
+impl Desk {
+    async fn delete(&self, who: &str, id: uuid::Uuid, name: &str, password: &str) -> (u16, Value) {
+        self.call(who, "DELETE", &format!("/api/admin/users/{id}"), Some(json!({ "full_name": name, "password": password }))).await
+    }
+    async fn exists(&self, id: uuid::Uuid) -> bool {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)").bind(id).fetch_one(&self.app.state.pool).await.unwrap()
+    }
+    async fn count(&self, sql: &'static str, id: uuid::Uuid) -> i64 {
+        sqlx::query_scalar(sql).bind(id).fetch_one(&self.app.state.pool).await.unwrap()
+    }
+}
+
+#[sqlx::test]
+async fn suppression_compte_sans_trace(pool: PgPool) {
+    let d = desk(pool).await;
+    let id = d.employe_id;
+    let db = &d.app.state.pool;
+    sqlx::query("INSERT INTO attendance (id, user_id, day, check_in, ip_in) VALUES (gen_random_uuid(), $1, current_date, now(), '10.0.0.1')")
+        .bind(id).execute(db).await.unwrap();
+    sqlx::query("INSERT INTO leave_requests (id, user_id, kind, start_date, end_date, days) VALUES (gen_random_uuid(), $1, 'conge_paye', current_date, current_date, 1)")
+        .bind(id).execute(db).await.unwrap();
+    sqlx::query("INSERT INTO vaults (user_id, pass_salt, pass_wrapped, recovery_salt, recovery_wrapped, pin_hash) VALUES ($1, '', '', '', '', '')")
+        .bind(id).execute(db).await.unwrap();
+    let vault = d.app.state.config.documents_dir.join("vault").join(id.to_string());
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::write(vault.join("x"), b"secret").unwrap();
+    // Accounts this person created keep existing, without author.
+    sqlx::query("UPDATE users SET created_by = $1 WHERE email = 'mireille@ciacems.net'").bind(id).execute(db).await.unwrap();
+
+    let (s, b) = d.call(&d.admin, "GET", &format!("/api/admin/users/{id}/traces"), None).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b, json!({ "traces": [], "deletable": true }));
+    let (s, b) = d.delete(&d.admin, id, "Test Personne", GOOD).await;
+    assert_eq!(s, 204, "{b}");
+    assert!(!d.exists(id).await);
+    assert_eq!(d.count("SELECT count(*) FROM attendance WHERE user_id = $1", id).await, 0);
+    assert_eq!(d.count("SELECT count(*) FROM leave_requests WHERE user_id = $1", id).await, 0);
+    assert_eq!(d.count("SELECT count(*) FROM sessions WHERE user_id = $1", id).await, 0);
+    assert_eq!(d.count("SELECT count(*) FROM vaults WHERE user_id = $1", id).await, 0);
+    assert!(!vault.exists());
+    let (user_id, detail): (Option<uuid::Uuid>, Option<String>) =
+        sqlx::query_as("SELECT user_id, detail FROM auth_events WHERE kind = 'user_deleted' AND email = 'aya@ciacems.net'")
+            .fetch_one(db).await.unwrap();
+    assert_eq!(user_id, None);
+    assert!(detail.unwrap().contains("cto@ciacems.net"));
+    assert_eq!(d.call(&d.employe, "GET", "/api/auth/me", None).await.0, 401);
+}
+
+#[sqlx::test]
+async fn suppression_bloquee_par_les_traces(pool: PgPool) {
+    let d = desk(pool).await;
+    let mireille: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = 'mireille@ciacems.net'")
+        .fetch_one(&d.app.state.pool).await.unwrap();
+    sqlx::query("INSERT INTO expense_orders (id, subject, beneficiary, payment_mode, created_by) VALUES (gen_random_uuid(), 'Essai', 'CIE', 'especes', $1)")
+        .bind(mireille).execute(&d.app.state.pool).await.unwrap();
+    let (s, b) = d.call(&d.admin, "GET", &format!("/api/admin/users/{mireille}/traces"), None).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b, json!({ "traces": [{ "label": "1 ordre de dépense", "count": 1 }], "deletable": false }));
+    let (s, b) = d.delete(&d.admin, mireille, "Test Personne", GOOD).await;
+    assert_eq!(
+        (s, b["error"].as_str().unwrap_or_default()),
+        (409, "Ce compte a laissé des traces à conserver : 1 ordre de dépense. Désactivez-le plutôt.")
+    );
+    assert!(d.exists(mireille).await);
+}
+
+#[sqlx::test]
+async fn suppression_mauvais_mot_de_passe(pool: PgPool) {
+    let d = desk(pool).await;
+    let id = d.employe_id;
+    let (s, b) = d.delete(&d.admin, id, "Aya", GOOD).await;
+    assert_eq!((s, b["error"].as_str().unwrap_or_default()), (422, "Retapez exactement le nom de la personne."));
+    for _ in 0..5 {
+        let (s, b) = d.delete(&d.admin, id, " Test Personne ", "mauvais mot de passe").await;
+        assert_eq!((s, b["error"].as_str().unwrap_or_default()), (422, "Le mot de passe de votre compte est incorrect."));
+    }
+    assert_eq!(d.delete(&d.admin, id, "Test Personne", GOOD).await.0, 429);
+    assert!(d.exists(id).await);
+}
+
+#[sqlx::test]
+async fn suppression_de_soi_refusee(pool: PgPool) {
+    let d = desk(pool).await;
+    let (s, b) = d.delete(&d.admin, d.admin_id, "Test Personne", GOOD).await;
+    assert_eq!((s, b["error"].as_str().unwrap_or_default()), (422, "Vous ne pouvez pas supprimer votre propre compte."));
+    let dg = d.app.user("dg@ciacems.net", Role::Direction).await;
+    let dg_cookie = d.app.sign_in("dg@ciacems.net", GOOD, "10.0.7.5").await;
+    assert_eq!(d.delete(&dg_cookie, d.employe_id, "Test Personne", GOOD).await.0, 403);
+    assert_eq!(d.call(&dg_cookie, "GET", &format!("/api/admin/users/{dg}/traces"), None).await.0, 403);
+    assert!(d.exists(d.employe_id).await);
+}

@@ -41,6 +41,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/auth/password/set", post(h::set_password))
         .route("/auth/password/change", post(h::change_password))
         .route("/admin/users", get(admin::list_users).post(admin::create_user))
+        .route("/admin/users/{id}", axum::routing::delete(admin::delete_user))
+        .route("/admin/users/{id}/traces", get(admin::user_traces))
         .route("/admin/users/{id}/invite", post(admin::resend_invite))
         .route("/admin/users/{id}/disable", post(admin::disable_user))
         .route("/admin/users/{id}/enable", post(admin::enable_user))

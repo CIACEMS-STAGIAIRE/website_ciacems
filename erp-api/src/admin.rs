@@ -180,3 +180,91 @@ pub async fn unlock_user(
     audit(&state.pool, Some(id), Some(&user.email), "user_unlocked", &client, Some(&me.email)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// What an account left that must be kept: someone with any of these is disabled, not deleted.
+pub(crate) async fn traces(pool: &sqlx::PgPool, id: Uuid) -> AppResult<Vec<(String, i64)>> {
+    let (parapheur, orders, documents, letters, sales): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM signature_requests WHERE requested_by = $1 OR signer_id = $1),
+                (SELECT count(*) FROM expense_orders WHERE created_by = $1 OR advanced_by = $1),
+                (SELECT count(*) FROM documents WHERE uploaded_by = $1),
+                (SELECT count(*) FROM letters WHERE created_by = $1 OR subject_user_id = $1),
+                (SELECT count(*) FROM sales_documents WHERE created_by = $1 OR issued_by = $1)",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
+    let kinds = [
+        (parapheur, "demande au parapheur", "demandes au parapheur"),
+        (orders, "ordre de dépense", "ordres de dépense"),
+        (documents, "document", "documents"),
+        (letters, "courrier", "courriers"),
+        (sales, "pièce de vente", "pièces de vente"),
+    ];
+    Ok(kinds
+        .into_iter()
+        .filter(|(n, ..)| *n > 0)
+        .map(|(n, one, many)| (format!("{n} {}", if n == 1 { one } else { many }), n))
+        .collect())
+}
+
+pub async fn user_traces(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+    me.require(Role::Admin)?;
+    target(&state, id).await?;
+    let found = traces(&state.pool, id).await?;
+    let list: Vec<Value> = found.iter().map(|(label, count)| json!({ "label": label, "count": count })).collect();
+    Ok(Json(json!({ "traces": list, "deletable": found.is_empty() })))
+}
+
+#[derive(Deserialize)]
+pub struct DeleteBody {
+    #[serde(default)]
+    pub full_name: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+/// Deletes an account for good: only one that left nothing to keep, confirmed by its name
+/// and the administrator's own password. Its personal data goes with it.
+pub async fn delete_user(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DeleteBody>,
+) -> AppResult<StatusCode> {
+    me.require(Role::Admin)?;
+    if id == me.id {
+        return Err(AppError::BadRequest("Vous ne pouvez pas supprimer votre propre compte.".into()));
+    }
+    let user = target(&state, id).await?;
+    if body.full_name.trim() != user.full_name.trim() {
+        return Err(AppError::BadRequest("Retapez exactement le nom de la personne.".into()));
+    }
+    state.limiter.hit("delete_account_password", &me.id.to_string(), 5, std::time::Duration::from_secs(15 * 60)).await?;
+    let account = users::find_by_id(&state.pool, me.id).await?.ok_or(AppError::Unauthorized)?;
+    if !state.passwords.verify(body.password, account.password_hash).await? {
+        audit(&state.pool, Some(me.id), Some(&me.email), "delete_password_failed", &client, Some(&user.email)).await?;
+        return Err(AppError::BadRequest("Le mot de passe de votre compte est incorrect.".into()));
+    }
+    state.limiter.clear("delete_account_password", &me.id.to_string()).await?;
+    let found = traces(&state.pool, id).await?;
+    if !found.is_empty() {
+        let labels: Vec<&str> = found.iter().map(|(l, _)| l.as_str()).collect();
+        return Err(AppError::Conflict(format!(
+            "Ce compte a laissé des traces à conserver : {}. Désactivez-le plutôt.",
+            labels.join(", ")
+        )));
+    }
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("UPDATE users SET created_by = NULL WHERE created_by = $1").bind(id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    let vault = state.config.documents_dir.join("vault").join(id.to_string());
+    if let Err(e) = tokio::fs::remove_dir_all(&vault).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = %e, "deleted account: vault files left behind");
+    }
+    audit(&state.pool, None, Some(&user.email), "user_deleted", &client, Some(&format!("{} par {}", user.full_name, me.email))).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
