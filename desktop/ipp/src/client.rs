@@ -53,6 +53,8 @@ impl Printer {
     fn at(origin: String) -> Self {
         let http = reqwest::Client::builder()
             .no_proxy()
+            // Les HP lisent « Content-Length » à la casse près : en minuscules, refus ou attente sans fin.
+            .http1_title_case_headers()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(120))
             .build()
@@ -558,5 +560,36 @@ mod tests {
     async fn imprimante_injoignable() {
         let printer = Printer::at("http://127.0.0.1:9".into());
         assert!(matches!(printer.info().await, Err(Error::Unreachable(_))));
+    }
+
+    /// Un serveur minimal qui garde la requête brute, en-têtes compris, puis répond 400.
+    async fn raw_capture() -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = s.read(&mut buf).await.unwrap();
+            let _ = s
+                .write_all(
+                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        (base, task)
+    }
+
+    /// Même exigence des HP sur le port IPP : sans « Content-Length » lisible,
+    /// l'imprimante attend un corps qui ne vient jamais.
+    #[tokio::test]
+    async fn en_tetes_a_la_casse_attendue_par_hp() {
+        let (base, task) = raw_capture().await;
+        let _ = Printer::at(base).info().await;
+        let raw = task.await.unwrap();
+        assert!(raw.contains("\r\nContent-Length: "), "{raw}");
+        assert!(raw.contains("\r\nContent-Type: application/ipp"), "{raw}");
+        assert!(raw.contains("\r\nHost: "), "{raw}");
     }
 }

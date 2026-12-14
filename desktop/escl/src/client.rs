@@ -109,6 +109,8 @@ impl Scanner {
     fn at(base: String, retry: Duration) -> Self {
         let http = reqwest::Client::builder()
             .no_proxy()
+            // Les HP lisent « Content-Length » à la casse près : en minuscules, refus ou attente sans fin.
+            .http1_title_case_headers()
             .connect_timeout(Duration::from_secs(5))
             // Une page à haute résolution peut prendre une bonne minute.
             .timeout(Duration::from_secs(180))
@@ -510,5 +512,38 @@ mod tests {
         let caps = parse_capabilities(include_str!("../tests/fixtures/caps-4200.xml")).unwrap();
         assert!(Settings { dpi: 600, ..FEEDER }.check(&caps).is_err());
         assert!(Settings { dpi: 600, ..PLATEN }.check(&caps).is_ok());
+    }
+
+    /// Un serveur minimal qui garde la requête brute, en-têtes compris, puis répond 400.
+    async fn raw_capture() -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = s.read(&mut buf).await.unwrap();
+            let _ = s
+                .write_all(
+                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        (base, task)
+    }
+
+    /// Les imprimantes HP lisent les en-têtes à la casse près : en minuscules,
+    /// elles ne voient pas la longueur du corps et refusent le travail (HTTP 400).
+    #[tokio::test]
+    async fn en_tetes_a_la_casse_attendue_par_hp() {
+        let (base, task) = raw_capture().await;
+        let _ = Scanner::at(base, Duration::from_millis(1))
+            .scan(&PLATEN)
+            .await;
+        let raw = task.await.unwrap();
+        assert!(raw.contains("\r\nContent-Length: "), "{raw}");
+        assert!(raw.contains("\r\nContent-Type: text/xml"), "{raw}");
+        assert!(raw.contains("\r\nHost: "), "{raw}");
     }
 }
