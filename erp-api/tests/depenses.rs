@@ -323,6 +323,13 @@ async fn lignes_et_montants_valides(pool: PgPool) {
             refused(&|b| b["lines"][0]["amount"] = json!(1_000_000_000_000i64)),
             "Montant invalide.",
         ),
+        (
+            refused(&|b| {
+                b["lines"][0]["amount"] = json!(999_999_999_999i64);
+                b["lines"][1]["amount"] = json!(999_999_999_999i64);
+            }),
+            "Total trop élevé : 999 999 999 999 FCFA au plus par ordre de dépense.",
+        ),
     ];
     for (body, message) in cases {
         let (s, b) = o
@@ -769,6 +776,8 @@ async fn refus_correction_renvoi(pool: PgPool) {
     assert_eq!(g["decision_comment"], "Joindre la facture");
     let mut body = o.body().await;
     body["lines"][0]["amount"] = json!(35000);
+    body["subject"] = json!("Charges corrigées");
+    body["urgent"] = json!(true);
     let (s, b) = o.call(&o.assistante, "PUT", &format!("/api/depenses/{d}"), Some(body)).await;
     assert_eq!(s, 200, "{b}");
     assert_eq!(o.attach(&d, "facture.pdf", PDF).await.0, 201);
@@ -780,6 +789,8 @@ async fn refus_correction_renvoi(pool: PgPool) {
     let rid = b["order"]["signature_request_id"].as_str().unwrap().to_owned();
     let (_, r) = o.call(&o.dg, "GET", &format!("/api/signatures/{rid}"), None).await;
     assert_eq!(r["request"]["version"], 2);
+    assert_eq!(r["request"]["title"], format!("Ordre de dépense {} — Charges corrigées", number.as_str().unwrap()));
+    assert_eq!(r["request"]["urgent"], true);
     assert_eq!(o.call(&o.assistante, "POST", &format!("/api/depenses/{d}/renvoyer"), Some(json!({}))).await.0, 409);
 }
 

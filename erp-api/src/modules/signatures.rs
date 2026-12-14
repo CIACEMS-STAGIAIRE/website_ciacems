@@ -539,15 +539,18 @@ async fn replace_version(
 }
 
 /// A new version made by the ERP itself (an expense order corrected after a refusal).
-pub(crate) async fn resubmit_generated(
-    state: &AppState,
-    me: &CurrentUser,
-    client: &Client,
-    request_id: Uuid,
-    bytes: Vec<u8>,
-    file_name: String,
-    note: Option<String>,
-) -> AppResult<Request> {
+/// A corrected version of a generated document: its title and urgency follow the source.
+pub(crate) struct Regenerated {
+    pub request_id: Uuid,
+    pub bytes: Vec<u8>,
+    pub file_name: String,
+    pub title: String,
+    pub urgent: bool,
+    pub note: Option<String>,
+}
+
+pub(crate) async fn resubmit_generated(state: &AppState, me: &CurrentUser, client: &Client, g: Regenerated) -> AppResult<Request> {
+    let Regenerated { request_id, bytes, file_name, title, urgent, note } = g;
     let r = fetch(state, request_id).await?;
     if !matches!(r.status.as_str(), "en_attente" | "refuse") {
         return Err(AppError::Conflict("Ce document est déjà signé ou la demande est annulée.".into()));
@@ -564,6 +567,17 @@ pub(crate) async fn resubmit_generated(
             return Err(bad(e));
         }
     };
+    let updated = sqlx::query("UPDATE signature_requests SET title = $2, urgent = $3 WHERE id = $1")
+        .bind(request_id)
+        .bind(&title)
+        .bind(urgent)
+        .execute(&state.pool)
+        .await;
+    if let Err(e) = updated {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(e.into());
+    }
+    let r = fetch(state, request_id).await?;
     replace_version(state, me, client, &r, &tmp, Received { file_name, size, sha256, pages }, note).await
 }
 

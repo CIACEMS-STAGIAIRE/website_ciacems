@@ -270,6 +270,12 @@ async fn checked(state: &AppState, i: OrderInput) -> AppResult<Checked> {
         }
         lines.push((label, l.structure_id, l.category_id, l.amount));
     }
+    // The amount in words is only exact up to MAX_AMOUNT: the total is capped too.
+    if lines.iter().map(|l| l.3).sum::<i64>() > MAX_AMOUNT {
+        return Err(bad(
+            "Total trop élevé : 999 999 999 999 FCFA au plus par ordre de dépense.",
+        ));
+    }
     Ok(Checked {
         subject,
         beneficiary,
@@ -547,12 +553,21 @@ pub async fn send(
         },
     )
     .await?;
-    sqlx::query("UPDATE expense_orders SET signature_request_id = $2 WHERE id = $1")
-        .bind(id)
-        .bind(request.id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
+    // The request is already in the parapheur: if the order cannot be linked to it,
+    // it is withdrawn, or its number would be given again with a live PDF bearing it.
+    let linked = async {
+        sqlx::query("UPDATE expense_orders SET signature_request_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(request.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+    .await;
+    if let Err(e) = linked {
+        let _ = signatures::withdraw(&state, &me, &client, request.id).await;
+        return Err(e.into());
+    }
     Ok((
         StatusCode::CREATED,
         Json(json!({ "order": full(&state, id).await? })),
@@ -581,8 +596,20 @@ pub async fn resend(
     };
     let note = opt_text(body.note, 2000, "La note")?;
     let bytes = render(&state, &o).await?;
-    signatures::resubmit_generated(&state, &me, &client, request, bytes, file_name(&o), note)
-        .await?;
+    signatures::resubmit_generated(
+        &state,
+        &me,
+        &client,
+        signatures::Regenerated {
+            request_id: request,
+            bytes,
+            file_name: file_name(&o),
+            title: sign_title(o.number.as_deref().unwrap_or_default(), &o.subject),
+            urgent: o.urgent,
+            note,
+        },
+    )
+    .await?;
     sqlx::query("UPDATE expense_orders SET updated_by = $2, updated_at = now() WHERE id = $1")
         .bind(id)
         .bind(me.id)
