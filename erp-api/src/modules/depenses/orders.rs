@@ -558,3 +558,102 @@ pub async fn send(
         Json(json!({ "order": full(&state, id).await? })),
     ))
 }
+
+#[derive(Deserialize, Default)]
+pub struct Resend {
+    pub note: Option<String>,
+}
+
+/// After a refusal: the corrected order goes back to the DG, same number.
+pub async fn resend(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Resend>,
+) -> AppResult<Json<Value>> {
+    require_roles(&me, ROLES_WRITE)?;
+    let o = fetch(&state, id).await?;
+    let (Some(request), "refuse") = (o.signature_request_id, o.etat.as_str()) else {
+        return Err(AppError::Conflict(
+            "Seul un ordre refusé par le DG se renvoie.".into(),
+        ));
+    };
+    let note = opt_text(body.note, 2000, "La note")?;
+    let bytes = render(&state, &o).await?;
+    signatures::resubmit_generated(&state, &me, &client, request, bytes, file_name(&o), note)
+        .await?;
+    sqlx::query("UPDATE expense_orders SET updated_by = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(me.id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(json!({ "order": full(&state, id).await? })))
+}
+
+#[derive(Deserialize)]
+pub struct CancelBody {
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// A numbered order is cancelled, never deleted: it keeps its number. If it was signed, the
+/// signed copy in Documents says so.
+pub async fn cancel(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    Path(id): Path<Uuid>,
+    Json(body): Json<CancelBody>,
+) -> AppResult<Json<Value>> {
+    require_roles(&me, ROLES_WRITE)?;
+    let reason = opt_text(Some(body.reason), 500, "Le motif")?
+        .ok_or_else(|| bad("Indiquez le motif de l'annulation."))?;
+    let o = fetch(&state, id).await?;
+    match (o.etat.as_str(), o.signature_request_id) {
+        ("au_parapheur" | "refuse", Some(request)) => {
+            signatures::withdraw(&state, &me, &client, request).await?
+        }
+        ("a_payer", _) => {
+            if let Some(doc) = o.signed_document_id {
+                let note = format!(
+                    "Ordre de dépense annulé le {} : {reason}",
+                    leaves::requests::fr_date(leaves::today(&state.config))
+                );
+                sqlx::query(
+                    "UPDATE documents SET title = left('ANNULÉ — ' || title, 200), description = concat_ws(E'\\n', description, $2::text), updated_at = now()
+                     WHERE id = $1 AND title NOT LIKE 'ANNULÉ — %'",
+                )
+                .bind(doc)
+                .bind(&note)
+                .execute(&state.pool)
+                .await?;
+            }
+        }
+        ("brouillon", _) => {
+            return Err(AppError::Conflict(
+                "Un brouillon se supprime : il n'a pas encore de numéro.".into(),
+            ));
+        }
+        _ => {
+            return Err(AppError::Conflict(
+                "Cet ordre de dépense est déjà payé ou annulé.".into(),
+            ));
+        }
+    }
+    let done = sqlx::query(
+        "UPDATE expense_orders SET status = 'annule', cancel_reason = $2, cancelled_at = now(), cancelled_by = $3, updated_by = $3, updated_at = now()
+         WHERE id = $1 AND status = 'envoye'",
+    )
+    .bind(id)
+    .bind(&reason)
+    .bind(me.id)
+    .execute(&state.pool)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::Conflict(
+            "Cet ordre de dépense vient de changer : rechargez la page.".into(),
+        ));
+    }
+    Ok(Json(json!({ "order": full(&state, id).await? })))
+}

@@ -741,3 +741,101 @@ async fn le_parapheur_ne_touche_pas_un_od(pool: PgPool) {
     let out: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
     assert_eq!((s.as_u16(), out["error"].as_str().unwrap_or_default()), (409, message));
 }
+
+// ---------------------------------------------------------------------------------------
+// Task 6: refusal, sending again, cancelling.
+
+impl Office {
+    async fn refuse(&self, order: &str, comment: &str) {
+        let rid = self.get(order).await["signature_request_id"].as_str().unwrap().to_owned();
+        let (s, b) = self.call(&self.dg, "POST", &format!("/api/signatures/{rid}/refuse"), Some(json!({ "comment": comment }))).await;
+        assert_eq!(s, 200, "{b}");
+    }
+    async fn cancel(&self, order: &str, reason: &str) -> (u16, Value) {
+        self.call(&self.assistante, "POST", &format!("/api/depenses/{order}/annuler"), Some(json!({ "reason": reason }))).await
+    }
+}
+
+#[sqlx::test]
+async fn refus_correction_renvoi(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let d = id(&o.draft().await);
+    o.send(&d).await;
+    let number = o.get(&d).await["number"].clone();
+    o.refuse(&d, "Joindre la facture").await;
+    let g = o.get(&d).await;
+    assert_eq!(g["etat"], "refuse");
+    assert_eq!(g["decision_comment"], "Joindre la facture");
+    let mut body = o.body().await;
+    body["lines"][0]["amount"] = json!(35000);
+    let (s, b) = o.call(&o.assistante, "PUT", &format!("/api/depenses/{d}"), Some(body)).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(o.attach(&d, "facture.pdf", PDF).await.0, 201);
+    let (s, b) = o.call(&o.assistante, "POST", &format!("/api/depenses/{d}/renvoyer"), Some(json!({ "note": "Facture jointe" }))).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["order"]["etat"], "au_parapheur");
+    assert_eq!(b["order"]["number"], number);
+    assert_eq!(b["order"]["total"], 155000);
+    let rid = b["order"]["signature_request_id"].as_str().unwrap().to_owned();
+    let (_, r) = o.call(&o.dg, "GET", &format!("/api/signatures/{rid}"), None).await;
+    assert_eq!(r["request"]["version"], 2);
+    assert_eq!(o.call(&o.assistante, "POST", &format!("/api/depenses/{d}/renvoyer"), Some(json!({}))).await.0, 409);
+}
+
+#[sqlx::test]
+async fn annuler_au_parapheur(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let d = id(&o.draft().await);
+    o.send(&d).await;
+    let (s, b) = o.cancel(&d, "Dépense reportée").await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["order"]["etat"], "annule");
+    assert_eq!(b["order"]["cancel_reason"], "Dépense reportée");
+    assert_eq!(b["order"]["number"], "2027/03/001/CIACEMS/MK");
+    let rid = b["order"]["signature_request_id"].as_str().unwrap().to_owned();
+    let (_, r) = o.call(&o.dg, "GET", &format!("/api/signatures/{rid}"), None).await;
+    assert_eq!(r["request"]["status"], "annule");
+    assert_eq!(o.cancel(&d, "encore").await.0, 409);
+}
+
+#[sqlx::test]
+async fn annuler_un_od_signe(pool: PgPool) {
+    let o = office(pool).await;
+    let d = id(&o.draft().await);
+    o.send_and_sign(&d).await;
+    let doc = o.get(&d).await["signed_document_id"].as_str().unwrap().to_owned();
+    let (s, b) = o.cancel(&d, "Facture annulée par le fournisseur").await;
+    assert_eq!(s, 200, "{b}");
+    let (s, doc) = o.call(&o.dg, "GET", &format!("/api/documents/{doc}"), None).await;
+    assert_eq!(s, 200, "{doc}");
+    assert!(doc["document"]["title"].as_str().unwrap().starts_with("ANNULÉ — "), "{doc}");
+    let description = doc["document"]["description"].as_str().unwrap_or_default();
+    assert!(description.contains("Ordre de dépense annulé le 10 mars 2027 : Facture annulée par le fournisseur"), "{description}");
+}
+
+#[sqlx::test]
+async fn motif_obligatoire(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let d = id(&o.draft().await);
+    o.send(&d).await;
+    let (s, b) = o.cancel(&d, "  ").await;
+    assert_eq!((s, b["error"].as_str().unwrap_or_default()), (422, "Indiquez le motif de l'annulation."));
+    let draft = id(&o.draft().await);
+    assert_eq!(o.cancel(&draft, "inutile").await.0, 409);
+    assert_eq!(o.call(&o.dg, "POST", &format!("/api/depenses/{d}/annuler"), Some(json!({ "reason": "x" }))).await.0, 403);
+}
+
+#[sqlx::test]
+async fn numero_jamais_reutilise(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let first = id(&o.draft().await);
+    o.send(&first).await;
+    o.cancel(&first, "Erreur de saisie").await;
+    let second = id(&o.draft().await);
+    let (_, b) = o.send(&second).await;
+    assert_eq!(b["order"]["number"], "2027/03/002/CIACEMS/MK");
+}
