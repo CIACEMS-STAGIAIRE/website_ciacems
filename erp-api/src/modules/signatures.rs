@@ -474,14 +474,44 @@ pub async fn new_version(
     if !matches!(r.status.as_str(), "en_attente" | "refuse") {
         return Err(AppError::Conflict("Ce document est déjà signé ou la demande est annulée.".into()));
     }
+    if linked_to_expense(&state, id).await? {
+        return Err(from_expenses());
+    }
     let (tmp, f, file) = receive_to_tmp(&state, &mut form).await?;
+    let r = replace_version(&state, &me, &client, &r, &tmp, file, f.note).await?;
+    Ok(Json(json!({ "request": r })))
+}
+
+/// Requests made from an expense order change only through the order (Dépenses module).
+pub(crate) async fn linked_to_expense(state: &AppState, request_id: Uuid) -> AppResult<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM expense_orders WHERE signature_request_id = $1)")
+        .bind(request_id)
+        .fetch_one(&state.pool)
+        .await?)
+}
+
+fn from_expenses() -> AppError {
+    AppError::Conflict("Ce document vient des Dépenses : annulez-le ou renvoyez-le depuis l'ordre de dépense.".into())
+}
+
+/// A new version of the PDF to sign, waiting again for the signer.
+async fn replace_version(
+    state: &AppState,
+    me: &CurrentUser,
+    client: &Client,
+    r: &Request,
+    tmp: &std::path::Path,
+    file: Received,
+    note: Option<String>,
+) -> AppResult<Request> {
+    let id = r.id;
     let version = r.version + 1;
-    let moved = tokio::fs::rename(&tmp, original_path(&state, id, version)).await;
+    let moved = tokio::fs::rename(tmp, original_path(state, id, version)).await;
     if let Err(e) = moved {
-        let _ = tokio::fs::remove_file(&tmp).await;
+        let _ = tokio::fs::remove_file(tmp).await;
         return Err(AppError::Internal(e.into()));
     }
-    let note = opt_text(f.note, 2000, "La note")?;
+    let note = opt_text(note, 2000, "La note")?;
     let changed = sqlx::query(
         "UPDATE signature_requests
          SET version = $2, file_name = $3, size_bytes = $4, sha256 = $5, pages = $6, status = 'en_attente',
@@ -499,13 +529,56 @@ pub async fn new_version(
     .execute(&state.pool)
     .await?;
     if changed.rows_affected() == 0 {
-        let _ = tokio::fs::remove_file(original_path(&state, id, version)).await;
+        let _ = tokio::fs::remove_file(original_path(state, id, version)).await;
         return Err(AppError::Conflict("La demande vient de changer : rechargez la page.".into()));
     }
-    event(&state, id, me.id, "nouvelle_version", note.as_deref(), &client, Some(&file.sha256)).await?;
-    let r = fetch(&state, id).await?;
-    tell_signer(&state, &r, &me.full_name, true).await?;
-    Ok(Json(json!({ "request": r })))
+    event(state, id, me.id, "nouvelle_version", note.as_deref(), client, Some(&file.sha256)).await?;
+    let r = fetch(state, id).await?;
+    tell_signer(state, &r, &me.full_name, true).await?;
+    Ok(r)
+}
+
+/// A new version made by the ERP itself (an expense order corrected after a refusal).
+pub(crate) async fn resubmit_generated(
+    state: &AppState,
+    me: &CurrentUser,
+    client: &Client,
+    request_id: Uuid,
+    bytes: Vec<u8>,
+    file_name: String,
+    note: Option<String>,
+) -> AppResult<Request> {
+    let r = fetch(state, request_id).await?;
+    if !matches!(r.status.as_str(), "en_attente" | "refuse") {
+        return Err(AppError::Conflict("Ce document est déjà signé ou la demande est annulée.".into()));
+    }
+    let sha256 = hex::encode(Sha256::digest(&bytes));
+    let size = bytes.len() as i64;
+    tokio::fs::create_dir_all(dir(state)).await.map_err(|e| AppError::Internal(e.into()))?;
+    let tmp = dir(state).join(format!(".{}.part", Uuid::new_v4()));
+    tokio::fs::write(&tmp, &bytes).await.map_err(|e| AppError::Internal(e.into()))?;
+    let pages = match tokio::task::spawn_blocking(move || pdfsign::check(&bytes)).await.map_err(|e| AppError::Internal(e.into()))? {
+        Ok(c) => c.pages as i32,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(bad(e));
+        }
+    };
+    replace_version(state, me, client, &r, &tmp, Received { file_name, size, sha256, pages }, note).await
+}
+
+/// Takes a request out of the parapheur (expense order cancelled).
+pub(crate) async fn withdraw(state: &AppState, me: &CurrentUser, client: &Client, request_id: Uuid) -> AppResult<()> {
+    let changed = sqlx::query(
+        "UPDATE signature_requests SET status = 'annule', updated_at = now() WHERE id = $1 AND status IN ('en_attente', 'refuse')",
+    )
+    .bind(request_id)
+    .execute(&state.pool)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(AppError::Conflict("Un document signé ne peut plus être retiré du parapheur.".into()));
+    }
+    event(state, request_id, me.id, "annule", None, client, None).await
 }
 
 pub async fn cancel(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
@@ -513,6 +586,9 @@ pub async fn cancel(State(state): State<AppState>, me: CurrentUser, client: Clie
     let r = fetch(&state, id).await?;
     if r.requested_by != Some(me.id) && me.role() != Some(Role::Admin) {
         return Err(AppError::Forbidden);
+    }
+    if linked_to_expense(&state, id).await? {
+        return Err(from_expenses());
     }
     let changed = sqlx::query(
         "UPDATE signature_requests SET status = 'annule', updated_at = now() WHERE id = $1 AND status IN ('en_attente', 'refuse')",

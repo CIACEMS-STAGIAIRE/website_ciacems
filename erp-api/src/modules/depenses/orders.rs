@@ -17,7 +17,8 @@ use super::{ROLES_READ, ROLES_WRITE};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    modules::{leaves, one_of, req_text, require_roles, sales::settings},
+    modules::{leaves, one_of, opt_text, req_text, require_roles, sales::settings, signatures},
+    security::client::Client,
     state::AppState,
 };
 
@@ -463,4 +464,97 @@ pub async fn pdf(
         bytes,
     )
         .into_response())
+}
+
+#[derive(Deserialize, Default)]
+pub struct ToSign {
+    pub urgent: Option<bool>,
+    pub note: Option<String>,
+}
+
+pub(crate) fn sign_title(number: &str, subject: &str) -> String {
+    format!("Ordre de dépense {number} — {subject}")
+}
+
+/// The draft takes the next number of the year and goes to the DG's signature. If the
+/// parapheur refuses it (no active DG, unreadable PDF), the number is not used.
+pub async fn send(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ToSign>,
+) -> AppResult<(StatusCode, Json<Value>)> {
+    require_roles(&me, ROLES_WRITE)?;
+    let note = opt_text(body.note, 2000, "La note")?;
+    let initials: Option<String> = sqlx::query_scalar("SELECT initials FROM users WHERE id = $1")
+        .bind(me.id)
+        .fetch_one(&state.pool)
+        .await?;
+    let initials =
+        initials.ok_or_else(|| bad("Demandez à l'administrateur de renseigner vos initiales."))?;
+    let mut o = fetch(&state, id).await?;
+    if o.status != "brouillon" {
+        return Err(AppError::Conflict(
+            "Cet ordre de dépense est déjà au parapheur.".into(),
+        ));
+    }
+    let today = leaves::today(&state.config);
+    let mut tx = state.pool.begin().await?;
+    // The counter row stays locked until the commit: numbers are given one at a time.
+    let n: i32 = sqlx::query_scalar(
+        "INSERT INTO expense_counters (year, n) VALUES ($1, 1)
+         ON CONFLICT (year) DO UPDATE SET n = expense_counters.n + 1 RETURNING n",
+    )
+    .bind(today.year())
+    .fetch_one(&mut *tx)
+    .await?;
+    let number = format!(
+        "{}/{:02}/{n:03}/CIACEMS/{initials}",
+        today.year(),
+        today.month() as u8
+    );
+    let done = sqlx::query(
+        "UPDATE expense_orders SET status = 'envoye', number = $2, numbered_on = $3, updated_by = $4, updated_at = now()
+         WHERE id = $1 AND status = 'brouillon'",
+    )
+    .bind(id)
+    .bind(&number)
+    .bind(today)
+    .bind(me.id)
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::Conflict(
+            "Cet ordre de dépense est déjà au parapheur.".into(),
+        ));
+    }
+    o.number = Some(number.clone());
+    o.numbered_on = Some(today);
+    let bytes = render(&state, &o).await?;
+    let request = signatures::submit_generated(
+        &state,
+        &me,
+        &client,
+        signatures::Generated {
+            bytes,
+            file_name: file_name(&o),
+            title: sign_title(&number, &o.subject),
+            note,
+            category: "administratif",
+            urgent: body.urgent.unwrap_or(o.urgent),
+            signer_id: None,
+        },
+    )
+    .await?;
+    sqlx::query("UPDATE expense_orders SET signature_request_id = $2 WHERE id = $1")
+        .bind(id)
+        .bind(request.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "order": full(&state, id).await? })),
+    ))
 }

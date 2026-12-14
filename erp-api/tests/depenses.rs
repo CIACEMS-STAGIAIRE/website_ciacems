@@ -522,7 +522,6 @@ async fn piece_deguisee_refusee(pool: PgPool) {
 }
 
 #[sqlx::test]
-#[ignore = "needs sending to the parapheur (task 5)"]
 async fn pas_de_piece_sur_un_od_signe(pool: PgPool) {
     let o = office(pool).await;
     let d = id(&o.draft().await);
@@ -530,12 +529,6 @@ async fn pas_de_piece_sur_un_od_signe(pool: PgPool) {
     assert_eq!(o.attach(&d, "recu.pdf", PDF).await.0, 409);
 }
 
-impl Office {
-    /// Placeholder until task 5.
-    async fn send_and_sign(&self, _order: &str) {
-        unimplemented!()
-    }
-}
 
 // ---------------------------------------------------------------------------------------
 // Task 4: the PDF.
@@ -634,4 +627,117 @@ async fn exemple_visuel(pool: PgPool) {
     o.attach(&d, "facture-orange-mars.pdf", PDF).await;
     let (_, _, bytes) = o.app.raw("GET", &format!("/api/depenses/{d}/pdf"), None, vec![], &o.assistante).await;
     std::fs::write(std::env::var("OD_SAMPLE").unwrap(), bytes).unwrap();
+}
+
+// ---------------------------------------------------------------------------------------
+// Task 5: sending to the parapheur, numbering.
+
+impl Office {
+    async fn give_initials(&self) {
+        assert_eq!(self.set_initials(self.assistante_id, "Test Personne", "assistante", "MK").await, 204);
+    }
+    async fn send(&self, order: &str) -> (u16, Value) {
+        self.call(&self.assistante, "POST", &format!("/api/depenses/{order}/envoyer"), Some(json!({}))).await
+    }
+    async fn get(&self, order: &str) -> Value {
+        let (s, b) = self.call(&self.dg, "GET", &format!("/api/depenses/{order}"), None).await;
+        assert_eq!(s, 200, "{b}");
+        b["order"].clone()
+    }
+    async fn sign(&self, order: &str) {
+        let rid = self.get(order).await["signature_request_id"].as_str().unwrap().to_owned();
+        let (s, b) = self.call(&self.dg, "POST", "/api/signatures/sign", Some(json!({ "ids": [rid], "password": GOOD }))).await;
+        assert_eq!(s, 200, "{b}");
+    }
+    async fn send_and_sign(&self, order: &str) {
+        self.give_initials().await;
+        let (s, b) = self.send(order).await;
+        assert_eq!(s, 201, "{b}");
+        self.sign(order).await;
+    }
+}
+
+#[sqlx::test]
+async fn envoi_numerote_et_signe(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let d = id(&o.draft().await);
+    let (s, b) = o.send(&d).await;
+    assert_eq!(s, 201, "{b}");
+    assert_eq!(b["order"]["number"], "2027/03/001/CIACEMS/MK");
+    assert_eq!(b["order"]["etat"], "au_parapheur");
+    let (_, list) = o.call(&o.dg, "GET", "/api/signatures?vue=a_signer", None).await;
+    let titles: Vec<&str> = list["requests"].as_array().unwrap().iter().map(|r| r["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Ordre de dépense 2027/03/001/CIACEMS/MK — Dépenses de fonctionnement mars"]);
+    assert_eq!(list["requests"][0]["category"], "administratif");
+    o.sign(&d).await;
+    assert_eq!(o.get(&d).await["etat"], "a_payer");
+    let body = o.body().await;
+    assert_eq!(o.call(&o.assistante, "PUT", &format!("/api/depenses/{d}"), Some(body)).await.0, 409);
+    assert_eq!(o.call(&o.assistante, "DELETE", &format!("/api/depenses/{d}"), None).await.0, 409);
+    assert_eq!(o.send(&d).await.0, 409);
+}
+
+#[sqlx::test]
+async fn numero_de_depart_respecte(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    o.call(&o.admin, "PUT", "/api/depenses/numero", Some(json!({ "next": 46 }))).await;
+    let d = id(&o.draft().await);
+    let (_, b) = o.send(&d).await;
+    assert_eq!(b["order"]["number"], "2027/03/046/CIACEMS/MK");
+    assert_eq!(o.settings().await["next_number"]["n"], 47);
+    assert_eq!(o.call(&o.admin, "PUT", "/api/depenses/numero", Some(json!({ "next": 100 }))).await.0, 409);
+}
+
+#[sqlx::test]
+async fn sans_initiales_refuse(pool: PgPool) {
+    let o = office(pool).await;
+    let d = id(&o.draft().await);
+    let (s, b) = o.send(&d).await;
+    assert_eq!((s, b["error"].as_str().unwrap_or_default()), (422, "Demandez à l'administrateur de renseigner vos initiales."));
+    assert_eq!(o.get(&d).await["etat"], "brouillon");
+}
+
+#[sqlx::test]
+async fn deux_envois_un_seul_numero(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let d = id(&o.draft().await);
+    let (a, b) = tokio::join!(o.send(&d), o.send(&d));
+    let mut codes = [a.0, b.0];
+    codes.sort();
+    assert_eq!(codes, [201, 409]);
+    assert_eq!(o.settings().await["next_number"]["n"], 2);
+    let requests: i64 = sqlx::query_scalar("SELECT count(*) FROM signature_requests").fetch_one(&o.app.state.pool).await.unwrap();
+    assert_eq!(requests, 1);
+}
+
+#[sqlx::test]
+async fn sans_dg_le_numero_n_est_pas_consomme(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let d = id(&o.draft().await);
+    sqlx::query("UPDATE users SET is_active = FALSE WHERE id = $1").bind(o.dg_id).execute(&o.app.state.pool).await.unwrap();
+    let (s, b) = o.send(&d).await;
+    assert_eq!(s, 422, "{b}");
+    let (_, again) = o.call(&o.assistante, "GET", &format!("/api/depenses/{d}"), None).await;
+    assert_eq!(again["order"]["etat"], "brouillon");
+    assert_eq!(o.settings().await["next_number"]["n"], 1);
+}
+
+#[sqlx::test]
+async fn le_parapheur_ne_touche_pas_un_od(pool: PgPool) {
+    let o = office(pool).await;
+    o.give_initials().await;
+    let d = id(&o.draft().await);
+    o.send(&d).await;
+    let rid = o.get(&d).await["signature_request_id"].as_str().unwrap().to_owned();
+    let message = "Ce document vient des Dépenses : annulez-le ou renvoyez-le depuis l'ordre de dépense.";
+    let (s, b) = o.call(&o.assistante, "POST", &format!("/api/signatures/{rid}/cancel"), None).await;
+    assert_eq!((s, b["error"].as_str().unwrap_or_default()), (409, message));
+    let (ct, body) = multipart("autre.pdf", PDF);
+    let (s, _, out) = o.app.raw("POST", &format!("/api/signatures/{rid}/version"), Some(&ct), body, &o.assistante).await;
+    let out: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
+    assert_eq!((s.as_u16(), out["error"].as_str().unwrap_or_default()), (409, message));
 }
