@@ -123,7 +123,7 @@ fn paste(bitmap: &PdfBitmap, p: &Placement, gray: bool) -> Sheet {
         let at = ((y0 as usize + y) * SHEET_W as usize + x0 as usize) * bpp;
         let dst = &mut pixels[at..at + w as usize * bpp];
         if gray {
-            for (d, s) in dst.iter_mut().zip(src.chunks_exact(3)) {
+            for (d, s) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
                 let l = 299 * s[0] as u32 + 587 * s[1] as u32 + 114 * s[2] as u32;
                 *d = ((l + 500) / 1000) as u8;
             }
