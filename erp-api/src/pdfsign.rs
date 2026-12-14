@@ -49,7 +49,7 @@ const FONT: &[u8] = b"CiaSignF1";
 const FONT_BOLD: &[u8] = b"CiaSignF2";
 
 /// Text for a PDF string in WinAnsiEncoding, escaped.
-fn pdf_text(s: &str) -> Vec<u8> {
+pub(crate) fn pdf_text(s: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() + 2);
     out.push(b'(');
     for c in s.chars() {
@@ -129,7 +129,7 @@ fn wrap(s: &str, size: f32, width: f32) -> Vec<String> {
     lines
 }
 
-fn number(v: f32) -> String {
+pub(crate) fn number(v: f32) -> String {
     let s = format!("{v:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_owned()
 }

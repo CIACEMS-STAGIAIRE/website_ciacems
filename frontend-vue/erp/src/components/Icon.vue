@@ -6,6 +6,7 @@ const paths = {
   briefcase: 'M3.5 8h17v11.5h-17zM9 8V5h6v3M3.5 13h17',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.2 2',
   file: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6',
+  invoice: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
   calendar: 'M4 5.5h16V20H4zM8 3v4M16 3v4M4 10h16',
   bell: 'M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
   shield: 'M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM9 12l2 2 4-4',

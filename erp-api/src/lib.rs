@@ -23,7 +23,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{attendance, clients, dashboard, documents, leaves, projects, reports, shortcuts, signatures, staff, vault},
+    modules::{attendance, clients, dashboard, documents, leaves, projects, reports, sales, shortcuts, signatures, staff, vault},
     state::AppState,
 };
 
@@ -74,6 +74,18 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/documents/{id}", get(documents::get).put(documents::update).delete(documents::delete))
         .route("/documents/{id}/file", get(documents::file))
+        .route("/sales", get(sales::documents::list).post(sales::documents::create))
+        .route("/sales/summary", get(sales::documents::summary))
+        .route("/sales/settings", get(sales::settings::get).put(sales::settings::update))
+        .route("/sales/{id}", get(sales::documents::get).put(sales::documents::update).delete(sales::documents::delete))
+        .route("/sales/{id}/issue", post(sales::documents::issue))
+        .route("/sales/{id}/status", post(sales::documents::set_status))
+        .route("/sales/{id}/invoice", post(sales::documents::to_invoice))
+        .route("/sales/{id}/credit-note", post(sales::documents::credit_note))
+        .route("/sales/{id}/payments", post(sales::documents::add_payment))
+        .route("/sales/{id}/payments/{payment_id}", axum::routing::delete(sales::documents::delete_payment))
+        .route("/sales/{id}/fne", put(sales::documents::set_fne))
+        .route("/sales/{id}/pdf", get(sales::pdf::download))
         .route("/shortcuts", get(shortcuts::list).post(shortcuts::create))
         .route("/shortcuts/order", post(shortcuts::reorder))
         .route("/shortcuts/{id}", put(shortcuts::update).delete(shortcuts::delete))

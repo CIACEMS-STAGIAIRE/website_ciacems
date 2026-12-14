@@ -58,6 +58,7 @@ export interface Client {
   city: string | null
   address: string | null
   notes: string | null
+  tax_id: string | null
   is_archived: boolean
   project_count: number
   active_projects: number
