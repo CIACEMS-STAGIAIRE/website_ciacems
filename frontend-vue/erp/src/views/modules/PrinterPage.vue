@@ -4,7 +4,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import { fmtSize } from '../../labels'
-import { inkColors, inkLevel, inkName, loadAddress, openPrint, reasonsText, saveAddress, type PrinterInfo } from '../../printer'
+import { inkColors, inkLevel, inkName, loadAddress, pdfRoute, openPrint, reasonsText, saveAddress, type PrinterInfo } from '../../printer'
 import { desktopInvoke } from '../../scanner'
 import '../app/workspace.css'
 import './modules.css'
@@ -20,6 +20,11 @@ const fileError = ref('')
 const warnings = computed(() => reasonsText(info.value?.reasons ?? []))
 const stateText = computed(() => ({ idle: 'Prête', processing: 'Impression en cours', stopped: 'Arrêtée' })[info.value?.state ?? ''] ?? '')
 const MAX = 50 * 1024 * 1024
+const pdfText = {
+  direct: 'PDF accepté directement',
+  converted: 'PDF converti en images par l’application',
+  none: 'PDF non accepté directement : imprimez avec Ctrl+P',
+} as const
 
 async function verify() {
   if (!invoke) return
@@ -103,7 +108,7 @@ onMounted(verify)
           </ul>
           <p class="pr-muted">
             {{ info.color ? 'Couleur ou noir et blanc' : 'Noir et blanc' }} · {{ info.duplex ? 'recto verso possible' : 'recto seulement' }}
-            · {{ info.formats.includes('application/pdf') ? 'PDF accepté directement' : 'PDF non accepté directement : imprimez avec Ctrl+P' }}
+            · {{ pdfText[pdfRoute(info.formats)] }}
           </p>
         </template>
       </section>

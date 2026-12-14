@@ -10,6 +10,7 @@ escl = { path = "../escl" }
 ipp = { path = "../ipp" }
 pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_8179", "thread_safe"] }
 tokio = { version = "1.54.1", features = ["rt"] }
+tempfile = "3"
 
 [dev-dependencies]
 axum = "0.8.9"

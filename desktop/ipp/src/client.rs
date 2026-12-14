@@ -1,7 +1,11 @@
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use bytes::Bytes;
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
+use tokio_util::io::ReaderStream;
 
 use crate::wire::{self, Attr, Group, Message};
 use crate::{Error, Result};
@@ -64,8 +68,27 @@ pub struct PrintOptions {
 pub struct Printer {
     url: String,
     uri: String,
+    /// État et petits envois : délai total.
     http: reqwest::Client,
+    /// Envoi des pages converties : pas de délai total (la HP reçoit au rythme où elle imprime),
+    /// seulement un délai de lecture de la réponse.
+    upload: reqwest::Client,
     next_id: AtomicU32,
+}
+
+fn client(total: Option<Duration>) -> reqwest::Client {
+    let builder = reqwest::Client::builder()
+        .no_proxy()
+        // Les HP lisent « Content-Length » à la casse près : en minuscules, refus ou attente sans fin.
+        .http1_title_case_headers()
+        .connect_timeout(Duration::from_secs(5))
+        .read_timeout(Duration::from_secs(120));
+    match total {
+        Some(t) => builder.timeout(t),
+        None => builder,
+    }
+    .build()
+    .expect("client HTTP")
 }
 
 impl Printer {
@@ -81,21 +104,21 @@ impl Printer {
     }
 
     fn at(origin: String) -> Self {
-        let http = reqwest::Client::builder()
-            .no_proxy()
-            // Les HP lisent « Content-Length » à la casse près : en minuscules, refus ou attente sans fin.
-            .http1_title_case_headers()
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(120))
-            .build()
-            .expect("client HTTP");
         let uri = format!("ipp://{}/ipp/print", origin.trim_start_matches("http://"));
         Self {
             url: format!("{origin}/ipp/print"),
             uri,
-            http,
+            http: client(Some(Duration::from_secs(120))),
+            upload: client(None),
             next_id: AtomicU32::new(1),
         }
+    }
+
+    /// Délai total des requêtes d'état (tests).
+    #[doc(hidden)]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.http = client(Some(timeout));
+        self
     }
 
     fn request(&self, operation: u16, extra: Vec<Attr>) -> Message {
@@ -119,6 +142,19 @@ impl Printer {
     }
 
     async fn send(&self, message: Message) -> Result<Message> {
+        let body = message.encode();
+        let len = body.len() as u64;
+        self.exchange(&self.http, reqwest::Body::from(body), len)
+            .await
+    }
+
+    /// Envoie un corps (éventuellement lu au fil de l'eau) de longueur connue, décode la réponse IPP.
+    async fn exchange(
+        &self,
+        client: &reqwest::Client,
+        body: reqwest::Body,
+        len: u64,
+    ) -> Result<Message> {
         let unreachable = |e: reqwest::Error| {
             let host = self
                 .url
@@ -133,11 +169,12 @@ impl Printer {
                 host
             })
         };
-        let r = self
-            .http
+        let r = client
             .post(&self.url)
             .header(reqwest::header::CONTENT_TYPE, "application/ipp")
-            .body(message.encode())
+            // Toujours une longueur : la HP n'accepte pas l'envoi par morceaux sans longueur.
+            .header(reqwest::header::CONTENT_LENGTH, len)
+            .body(body)
             .send()
             .await
             .map_err(unreachable)?;
@@ -258,21 +295,55 @@ impl Printer {
             .await
     }
 
-    /// Envoie un flux PWG Raster déjà prêt, exemplaires compris (assemblés dans le flux).
-    pub async fn print_raster(&self, stream: &[u8], options: &PrintOptions) -> Result<i32> {
+    /// Imprime des pages PWG Raster déjà encodées dans le fichier `pages` (sans l'en-tête `RaS2`),
+    /// relues `copies` fois pour des exemplaires assemblés. Rien n'est gardé en mémoire en entier.
+    pub async fn print_raster(
+        &self,
+        pages: &Path,
+        copies: u32,
+        options: &PrintOptions,
+    ) -> Result<i32> {
         let info = self.info().await?;
-        self.job(&info, "image/pwg-raster", stream, None, options)
-            .await
+        self.raster_job(&info, pages, copies, options).await
     }
 
-    async fn job(
+    async fn raster_job(
+        &self,
+        info: &PrinterInfo,
+        pages: &Path,
+        copies: u32,
+        options: &PrintOptions,
+    ) -> Result<i32> {
+        let message = self.job_message(info, "image/pwg-raster", None, options)?;
+        let mut head = message.encode();
+        head.extend_from_slice(crate::raster::SYNC);
+        let size = std::fs::metadata(pages)
+            .map_err(|_| Error::Protocol("pages converties introuvables".into()))?
+            .len();
+        let len = head.len() as u64 + size * u64::from(copies);
+        let path = pages.to_path_buf();
+        let copies_stream = stream::iter(0..copies)
+            .then(move |_| tokio::fs::File::open(path.clone()))
+            .map(|file| match file {
+                Ok(f) => ReaderStream::new(f).left_stream(),
+                Err(e) => stream::once(async { Err(e) }).right_stream(),
+            })
+            .flatten();
+        let body =
+            stream::once(async { Ok::<_, std::io::Error>(Bytes::from(head)) }).chain(copies_stream);
+        let reply = self
+            .exchange(&self.upload, reqwest::Body::wrap_stream(body), len)
+            .await?;
+        Ok(job_id(&reply))
+    }
+
+    fn job_message(
         &self,
         info: &PrinterInfo,
         format: &str,
-        document: &[u8],
         copies: Option<u32>,
         options: &PrintOptions,
-    ) -> Result<i32> {
+    ) -> Result<Message> {
         if options.duplex && !info.duplex {
             return Err(Error::Unsupported(
                 "Cette imprimante n'imprime pas en recto verso.".into(),
@@ -314,13 +385,28 @@ impl Printer {
             tag: wire::JOB,
             attrs: job,
         });
-        message.data = document.to_vec();
-        let reply = self.send(message).await?;
-        Ok(reply
-            .attr(wire::JOB, "job-id")
-            .and_then(|a| a.ints().first().copied())
-            .unwrap_or(0))
+        Ok(message)
     }
+
+    async fn job(
+        &self,
+        info: &PrinterInfo,
+        format: &str,
+        document: &[u8],
+        copies: Option<u32>,
+        options: &PrintOptions,
+    ) -> Result<i32> {
+        let mut message = self.job_message(info, format, copies, options)?;
+        message.data = document.to_vec();
+        Ok(job_id(&self.send(message).await?))
+    }
+}
+
+fn job_id(reply: &Message) -> i32 {
+    reply
+        .attr(wire::JOB, "job-id")
+        .and_then(|a| a.ints().first().copied())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -342,6 +428,8 @@ mod tests {
         print_status: u16,
         received: Vec<Message>,
         color_modes: Vec<&'static str>,
+        /// Attente avant de répondre à Print-Job (imprimante qui reçoit lentement).
+        print_delay_ms: u64,
     }
 
     impl Default for Mock {
@@ -352,6 +440,7 @@ mod tests {
                 print_status: 0,
                 received: vec![],
                 color_modes: vec!["auto", "monochrome", "color"],
+                print_delay_ms: 0,
             }
         }
     }
@@ -363,6 +452,10 @@ mod tests {
         body: Bytes,
     ) -> ([(&'static str, &'static str); 1], Vec<u8>) {
         let req = Message::decode(&body).unwrap();
+        let delay = s.lock().unwrap().print_delay_ms;
+        if req.code == 0x0002 && delay > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
         let mut m = s.lock().unwrap();
         let (code, groups) = match req.code {
             0x000B => {
@@ -718,24 +811,121 @@ mod tests {
             ..Default::default()
         })
         .await;
-        let stream = b"RaS2 pages".to_vec();
+        let pages = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(pages.path(), b"PAGE1PAGE2").unwrap();
         let opts = PrintOptions {
             color: true,
             ..options()
         };
-        assert_eq!(printer.print_raster(&stream, &opts).await.unwrap(), 42);
+        assert_eq!(
+            printer.print_raster(pages.path(), 2, &opts).await.unwrap(),
+            42
+        );
         let m = shared.lock().unwrap();
         let job = m.received.iter().find(|r| r.code == 0x0002).unwrap();
-        assert_eq!(job.data, stream);
+        // Le flux : en-tête de flux, puis les pages relues du fichier pour chaque exemplaire.
+        assert_eq!(job.data, b"RaS2PAGE1PAGE2PAGE1PAGE2");
         assert_eq!(
             job.attr(OPERATION, "document-format").unwrap().strings(),
             vec!["image/pwg-raster"]
         );
-        // Les exemplaires sont déjà dans le flux, assemblés.
         assert!(job.attr(JOB, "copies").is_none());
         assert_eq!(
             job.attr(JOB, "print-color-mode").unwrap().strings(),
             vec!["auto"]
         );
+    }
+
+    /// Le flux est envoyé au fil de l'eau, mais avec sa longueur : la HP exige « Content-Length ».
+    #[tokio::test]
+    async fn flux_avec_sa_longueur() {
+        let pages = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(pages.path(), vec![7u8; 100_000]).unwrap();
+        let (base, task) =
+            raw_capture_all(|raw| raw.windows(4).filter(|w| *w == [7, 7, 7, 7]).count() > 0).await;
+        // Pas d'imprimante simulée complète ici : on n'observe que la requête Print-Job.
+        let printer = Printer::at(base);
+        let info = info_with(&HP_FORMATS, &["auto", "monochrome"]);
+        let _ = printer.raster_job(&info, pages.path(), 3, &options()).await;
+        let raw = task.await.unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        let head_end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let len: usize = text
+            .lines()
+            .find_map(|l| l.strip_prefix("Content-Length: "))
+            .expect("Content-Length")
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(
+            !text.to_lowercase().contains("transfer-encoding"),
+            "{}",
+            &text[..head_end]
+        );
+        assert_eq!(raw.len() - head_end, len);
+        assert!(raw.ends_with(&[7u8; 100]));
+    }
+
+    /// Une imprimante qui reçoit lentement (elle imprime pendant qu'elle reçoit) ne doit pas
+    /// couper l'envoi : seul l'état de l'imprimante a un délai total.
+    #[tokio::test]
+    async fn envoi_lent_non_coupe() {
+        let (printer, _) = serve(Mock {
+            formats: HP_FORMATS.to_vec(),
+            print_delay_ms: 800,
+            ..Default::default()
+        })
+        .await;
+        let printer = printer.with_timeout(Duration::from_millis(300));
+        let pages = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(pages.path(), b"PAGE").unwrap();
+        assert_eq!(
+            printer
+                .print_raster(pages.path(), 1, &options())
+                .await
+                .unwrap(),
+            42
+        );
+    }
+
+    /// Lit toute la requête (en-têtes et corps annoncé), puis répond 400.
+    async fn raw_capture_all(
+        _hint: impl Fn(&[u8]) -> bool,
+    ) -> (String, tokio::task::JoinHandle<Vec<u8>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut raw = vec![];
+            let mut buf = vec![0u8; 65536];
+            loop {
+                let n = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf))
+                    .await
+                    .unwrap_or(Ok(0))
+                    .unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&raw[..end]).to_string();
+                    let len = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("Content-Length: "))
+                        .and_then(|v| v.trim().parse::<usize>().ok());
+                    if len.is_some_and(|len| raw.len() >= end + 4 + len) {
+                        break;
+                    }
+                }
+            }
+            let _ = s
+                .write_all(
+                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            raw
+        });
+        (base, task)
     }
 }

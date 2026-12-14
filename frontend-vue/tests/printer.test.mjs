@@ -34,3 +34,10 @@ test('ink levels the printer does not report', async () => {
   assert.equal(inkLevel(0), '0 %')
   assert.equal(inkLevel(73), '73 %')
 })
+
+test('how a PDF reaches the printer', async () => {
+  const { pdfRoute } = await import('../erp/src/printer.ts')
+  assert.equal(pdfRoute(['application/pdf', 'image/jpeg']), 'direct')
+  assert.equal(pdfRoute(['image/jpeg', 'image/pwg-raster']), 'converted')
+  assert.equal(pdfRoute(['image/jpeg', 'image/urf']), 'none')
+})

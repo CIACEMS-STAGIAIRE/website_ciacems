@@ -46,6 +46,12 @@ export function inkColors(color: string): string[] {
 const inkNames: Record<string, string> = { 'black ink': 'Noir', 'tri-color ink': 'Couleur', 'color ink': 'Couleur', black: 'Noir' }
 export const inkName = (name: string) => inkNames[name.toLowerCase()] ?? name
 
+/** Comment un PDF part vers l'imprimante : tel quel, converti en images par l'application, ou pas du tout. */
+export function pdfRoute(formats: string[]): 'direct' | 'converted' | 'none' {
+  if (formats.includes('application/pdf')) return 'direct'
+  return formats.includes('image/pwg-raster') ? 'converted' : 'none'
+}
+
 /** Niveau négatif : l'imprimante ne le communique pas (la HP du bureau répond -2). */
 export const inkLevel = (level: number) => (level >= 0 ? `${level} %` : 'niveau non communiqué')
 
