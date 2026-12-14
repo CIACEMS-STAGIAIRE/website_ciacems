@@ -225,7 +225,7 @@ const webcal = computed(() => feedUrl.value.replace(/^https?:/, 'webcal:'))
           />
           <i v-if="l.day === todayIso() && nowLine" class="now" :style="{ top: nowLine }" />
           <button
-            v-for="t in l.timed" :key="t.event.id" type="button" class="ev" :class="[t.event.kind ?? 'busy', { busy: t.event.busy_only, priv: t.event.private, short: t.height < 45 }]"
+            v-for="t in l.timed" :key="t.event.id" type="button" class="ev" :class="[t.event.kind ?? 'busy', { busy: t.event.busy_only, priv: t.event.private, short: t.height < 45, tall: t.height >= 90, narrow: t.cols > 2 }]"
             :style="pos(t)" :title="`${span(t.event)} · ${t.event.title}${t.event.location ? ' · ' + t.event.location : ''}`" @click="openEvent(t.event)"
           >
             <b>{{ t.event.title }}</b>
@@ -322,7 +322,7 @@ const webcal = computed(() => feedUrl.value.replace(/^https?:/, 'webcal:'))
 .notice.warn { background: #fdf1d4; color: #8a5a00; }
 
 .week { padding: 14px 16px 18px; overflow-x: auto; }
-.cols { display: grid; grid-template-columns: 52px repeat(7, minmax(96px, 1fr)); min-width: 760px; }
+.cols { display: grid; grid-template-columns: 52px repeat(7, minmax(110px, 1fr)); min-width: 830px; }
 .gutter { color: var(--soft); font-size: 12px; text-align: right; padding-right: 8px; }
 .gutter span { display: block; transform: translateY(-7px); }
 .dh { text-align: center; padding: 4px 0 10px; color: var(--muted); }
@@ -343,7 +343,10 @@ const webcal = computed(() => feedUrl.value.replace(/^https?:/, 'webcal:'))
 .now::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
 
 .ev { position: absolute; z-index: 1; border: 0; border-radius: 10px; padding: 5px 8px; text-align: left; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; gap: 1px; font: inherit; color: var(--ink); background: #dcebf8; border-left: 4px solid var(--blue); }
-.ev b { font-size: 13px; font-weight: 650; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; }
+.ev b { font-size: 13px; font-weight: 650; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev.tall b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ev.narrow { padding: 4px 5px; }
+.ev.narrow small { display: none; }
 .ev small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev.short { flex-direction: row; align-items: center; gap: 6px; padding-top: 2px; padding-bottom: 2px; }
 .ev.short b { white-space: nowrap; }
