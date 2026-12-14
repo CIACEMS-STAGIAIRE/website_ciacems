@@ -1,6 +1,6 @@
 # Module « Dépenses et caisse » — conception
 
-Date : 14 décembre 2026. Statut : en attente de validation du CTO.
+Date : 14 décembre 2026. Statut : en attente de validation du CTO (relue par un constructeur).
 
 ## 1. Pourquoi
 
@@ -59,7 +59,8 @@ Le module remplace Word et Excel pour ce travail. Il produit :
   - **Assistante** : prépare, paie, approvisionne, arrête, gère l'échéancier.
   - **Direction** : signe dans le parapheur et voit tout le module.
   - **Admin (CTO)** : gère le paramétrage (comptes, structures, numéro de départ). Il ne voit ni le
-    cahier ni les soldes, comme pour le coffre.
+    cahier, ni les soldes, ni les pièces jointes. Il voit les PDF d'OD dans le parapheur et dans
+    Documents, comme tout ce qui passe par le parapheur (décision du CTO).
   - **Employé, Stagiaire** : aucun accès.
 - Montants en FCFA, entiers, sans centimes.
 - Montant en lettres avec `sales::money::in_words`. Mise en page du PDF dans le style des
@@ -113,6 +114,9 @@ Choix du CTO : **A**, pour la pièce signée et pour un seul endroit où le DG v
     dire ici **argent payé de sa poche pour l'entreprise, puis remboursé**. Les avances sur salaire
     (prêt de l'entreprise retenu sur la paie) ne font pas partie du module.
 11. Visibilité : l'état des salaires n'est visible que par la Direction et l'assistante.
+12. L'Admin voit les OD signés : le parapheur et Documents restent inchangés. Il ne voit ni le
+    cahier, ni les soldes, ni les pièces jointes. Les pièces jointes sont privées au module : elles
+    ne sont pas classées dans Documents.
 
 ## 6. Le module tel que l'assistante et le DG le rencontrent
 
@@ -288,7 +292,7 @@ Pour la Direction et l'assistante :
 
 | | Assistante | Direction | Admin | Employé, Stagiaire |
 |---|---|---|---|---|
-| OD : préparer, envoyer, payer | oui | voit tout, signe | non | non |
+| OD : préparer, envoyer, payer | oui | voit tout, signe | voit le PDF (parapheur, Documents) | non |
 | Cahier, soldes, arrêtés | saisit | lit seulement | non | non |
 | Pièces jointes, état des salaires compris | oui | oui | non | non |
 | Paramétrage (comptes, structures, catégories, numéro de départ) | non | non | oui | non |
