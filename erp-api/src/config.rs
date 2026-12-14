@@ -113,6 +113,9 @@ pub struct Config {
     pub leave_start_date: Option<time::Date>,
     /// Tests only: the date used as "today" (Abidjan). Always None outside tests.
     pub today_override: Option<time::Date>,
+    /// Tests only: lets the server fetch from loopback / private addresses (logos of the shortcuts).
+    /// Always false in production, where such addresses are refused (no access to the internal network).
+    pub allow_private_fetch: bool,
     /// Start of the working day (Abidjan time, HH:MM). Later arrivals count as late.
     pub workday_start: String,
     /// Folder where uploaded documents are stored (a persistent volume in production).
@@ -217,6 +220,7 @@ impl Config {
                 None => None,
             },
             today_override: None,
+            allow_private_fetch: false,
             workday_start: {
                 let v = var("WORKDAY_START").unwrap_or_else(|| "08:30".into());
                 let ok = v.len() == 5 && v.as_bytes()[2] == b':' && v[..2].parse::<u8>().is_ok_and(|h| h < 24) && v[3..].parse::<u8>().is_ok_and(|m| m < 60);
@@ -284,6 +288,7 @@ impl Config {
             office_geo: None,
             leave_start_date: None,
             today_override: None,
+            allow_private_fetch: false,
             workday_start: "08:30".into(),
             documents_dir: std::env::temp_dir().join(format!("erp-docs-{}", uuid::Uuid::new_v4())),
             document_max_bytes: 1024 * 1024,

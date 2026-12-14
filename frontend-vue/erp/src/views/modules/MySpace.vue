@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, ApiError } from '../../api'
-import { appHost as host, appInitials as initials, appTone } from '../../appLook'
+import { appHost as host, awaitIcon, type AppShortcut } from '../../appLook'
+import AppMark from '../../components/AppMark.vue'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
 import { currentUser } from '../../session'
@@ -9,12 +10,7 @@ import { greeting, today } from '../app/greeting'
 import '../app/workspace.css'
 import './modules.css'
 
-interface Shortcut {
-  id: string
-  label: string
-  url: string
-  position: number
-}
+type Shortcut = AppShortcut
 interface VaultStatus {
   configured: boolean
   initialized: boolean
@@ -53,6 +49,29 @@ onMounted(async () => {
   loading.value = false
 })
 
+const loadShortcuts = () => api<{ shortcuts: Shortcut[] }>('/shortcuts').then((r) => r.shortcuts)
+function replace(s: Shortcut) {
+  shortcuts.value = shortcuts.value.map((x) => (x.id === s.id ? { ...x, has_icon: s.has_icon, icon_version: s.icon_version } : x))
+}
+// Le logo d'un nouveau raccourci (ou d'une nouvelle adresse) arrive quelques secondes après.
+function followIcon(s: Shortcut) {
+  if (!s.has_icon) void awaitIcon(s.id, loadShortcuts).then((found) => found && replace(found))
+}
+const refreshing = ref<string | null>(null)
+async function refreshIcon(s: Shortcut) {
+  refreshing.value = s.id
+  error.value = ''
+  try {
+    const r = await api<{ has_icon: boolean; icon_version: number | null }>(`/shortcuts/${s.id}/icon`, { method: 'POST' })
+    replace({ ...s, ...r })
+    if (!r.has_icon) error.value = `Aucun logo trouvé sur ${host(s.url)} : les initiales restent affichées.`
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : 'Logo non actualisé.'
+  } finally {
+    refreshing.value = null
+  }
+}
+
 // Ajout et modification.
 const modal = ref(false)
 const edited = ref<Shortcut | null>(null)
@@ -79,8 +98,11 @@ async function save() {
     if (edited.value) {
       const s = await api<Shortcut>(`/shortcuts/${edited.value.id}`, { method: 'PUT', body: form.value })
       shortcuts.value = shortcuts.value.map((x) => (x.id === s.id ? s : x))
+      followIcon(s)
     } else {
-      shortcuts.value.push(await api<Shortcut>('/shortcuts', { body: form.value }))
+      const s = await api<Shortcut>('/shortcuts', { body: form.value })
+      shortcuts.value.push(s)
+      followIcon(s)
     }
     modal.value = false
   } catch (e) {
@@ -91,7 +113,9 @@ async function save() {
 }
 async function addSuggestion(s: { label: string; url: string }) {
   try {
-    shortcuts.value.push(await api<Shortcut>('/shortcuts', { body: s }))
+    const added = await api<Shortcut>('/shortcuts', { body: s })
+    shortcuts.value.push(added)
+    followIcon(added)
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : 'Ajout impossible.'
   }
@@ -154,18 +178,29 @@ const vaultLine = computed(() => {
           <div v-else class="apps" :class="{ editing }">
             <template v-for="(s, i) in shortcuts" :key="s.id">
               <div v-if="editing" class="app">
-                <span class="mark" :style="appTone(s.label)">{{ initials(s.label) }}</span>
+                <AppMark :id="s.id" :label="s.label" :has-icon="s.has_icon" :icon-version="s.icon_version" />
                 <b>{{ s.label }}</b>
                 <small>{{ host(s.url) }}</small>
                 <div class="app-tools">
                   <button type="button" class="icon-btn" :disabled="i === 0" aria-label="Avancer" @click="move(i, -1)"><Icon name="left" :size="16" /></button>
                   <button type="button" class="icon-btn" :disabled="i === shortcuts.length - 1" aria-label="Reculer" @click="move(i, 1)"><Icon name="right" :size="16" /></button>
                   <button type="button" class="icon-btn" aria-label="Modifier" @click="openEdit(s)"><Icon name="pen" :size="16" /></button>
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    :class="{ spin: refreshing === s.id }"
+                    :disabled="refreshing === s.id"
+                    aria-label="Actualiser le logo"
+                    title="Actualiser le logo"
+                    @click="refreshIcon(s)"
+                  >
+                    <Icon name="refresh" :size="16" />
+                  </button>
                   <button type="button" class="icon-btn danger" aria-label="Retirer" @click="remove(s)"><Icon name="close" :size="16" /></button>
                 </div>
               </div>
               <a v-else class="app" :href="s.url" target="_blank" rel="noopener noreferrer">
-                <span class="mark" :style="appTone(s.label)">{{ initials(s.label) }}</span>
+                <AppMark :id="s.id" :label="s.label" :has-icon="s.has_icon" :icon-version="s.icon_version" />
                 <b>{{ s.label }}</b>
                 <small>{{ host(s.url) }} <Icon name="external" :size="12" /></small>
               </a>
@@ -243,13 +278,15 @@ const vaultLine = computed(() => {
 a.app:hover, .app.add:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(2, 31, 53, .08); }
 .app b { font-size: 15px; font-weight: 600; margin-top: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app small { color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow: hidden; white-space: nowrap; }
-.mark { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; font-weight: 700; font-size: 16px; letter-spacing: .02em; color: #fff; }
-.mark.plus { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--tile-2); }
+.mark.plus { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--tile-2); }
 .app.add { background: transparent; outline: 1.5px dashed var(--tile-2); outline-offset: -1.5px; }
 .editing .app { cursor: default; }
 .app-tools { display: flex; gap: 2px; margin-top: 8px; flex-wrap: wrap; }
 .app-tools .icon-btn { width: 32px; height: 32px; border-radius: 10px; }
 .app-tools .icon-btn:disabled { opacity: .3; cursor: default; }
+.app-tools .spin:disabled { opacity: 1; }
+.app-tools .spin :deep(svg) { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
 .suggest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 18px; color: var(--muted); font-size: 14px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--frame); color: var(--ink); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; }
 .chip:hover { background: var(--tile); }
