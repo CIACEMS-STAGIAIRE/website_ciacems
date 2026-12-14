@@ -27,9 +27,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
-      # Le client eSCL se teste seul, contre une imprimante simulée ; pas besoin de WebKit.
-      - run: cargo test -p escl --locked
-      - run: cargo clippy -p escl --all-targets --locked -- -D warnings
+      # Les clients eSCL et IPP se testent seuls, contre des imprimantes simulées ; pas besoin de WebKit.
+      - run: cargo test -p escl -p ipp --locked
+      - run: cargo clippy -p escl -p ipp --all-targets --locked -- -D warnings
 
   windows:
     needs: tests
