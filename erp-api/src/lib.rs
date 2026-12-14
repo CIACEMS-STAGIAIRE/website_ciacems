@@ -24,7 +24,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::handlers as h,
-    modules::{agenda, attendance, clients, dashboard, documents, leaves, letters, notifications, projects, reports, sales, shortcuts, signatures, staff, vault},
+    modules::{agenda, attendance, clients, dashboard, depenses, documents, leaves, letters, notifications, projects, reports, sales, shortcuts, signatures, staff, vault},
     state::AppState,
 };
 
@@ -87,6 +87,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sales/{id}/payments/{payment_id}", axum::routing::delete(sales::documents::delete_payment))
         .route("/sales/{id}/fne", put(sales::documents::set_fne))
         .route("/sales/{id}/pdf", get(sales::pdf::download))
+        .route("/depenses/parametres", get(depenses::settings::get))
+        .route("/depenses/numero", put(depenses::settings::set_next_number))
+        .route("/depenses/structures", post(depenses::settings::add_structure))
+        .route("/depenses/structures/{id}", put(depenses::settings::edit_structure))
+        .route("/depenses/categories", post(depenses::settings::add_category))
+        .route("/depenses/categories/{id}", put(depenses::settings::edit_category))
         .route("/letters", get(letters::list).post(letters::create))
         .route("/letters/{id}", get(letters::get).put(letters::update).delete(letters::delete))
         .route("/letters/{id}/validate", post(letters::validate))

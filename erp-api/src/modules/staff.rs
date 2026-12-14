@@ -34,6 +34,7 @@ pub struct StaffRow {
     pub contract: Option<String>,
     pub start_date: Option<Date>,
     pub end_date: Option<Date>,
+    pub initials: Option<String>,
     pub open_tasks: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub checked_in_at: Option<OffsetDateTime>,
@@ -46,7 +47,7 @@ pub async fn list(State(state): State<AppState>, me: CurrentUser) -> AppResult<J
     require_roles(&me, &[Role::Admin, Role::Direction, Role::Assistante])?;
     let rows: Vec<StaffRow> = sqlx::query_as(
         "SELECT u.id, u.full_name, u.email, u.role, u.is_active, u.job_title, u.department, u.phone, u.contract,
-                u.start_date, u.end_date,
+                u.start_date, u.end_date, u.initials,
                 (SELECT count(*) FROM tasks t WHERE t.assignee_id = u.id AND t.status <> 'termine') AS open_tasks,
                 a.check_in AS checked_in_at, a.check_out AS checked_out_at
          FROM users u
@@ -68,6 +69,19 @@ pub struct StaffInput {
     pub contract: Option<String>,
     pub start_date: Option<Date>,
     pub end_date: Option<Date>,
+    /// Printed in expense order numbers. Sent by the staff page with the rest.
+    #[serde(default)]
+    pub initials: Option<String>,
+}
+
+/// 2 to 4 letters, stored in capitals; empty clears them.
+fn initials(raw: Option<String>) -> AppResult<Option<String>> {
+    let Some(v) = raw.map(|v| v.trim().to_uppercase()).filter(|v| !v.is_empty()) else { return Ok(None) };
+    if (2..=4).contains(&v.chars().count()) && v.chars().all(|c| c.is_ascii_uppercase()) {
+        Ok(Some(v))
+    } else {
+        Err(AppError::BadRequest("Les initiales comptent 2 à 4 lettres.".into()))
+    }
 }
 
 /// HR details and role. Administrator only.
@@ -93,7 +107,7 @@ pub async fn update(
     let (previous_role,) = previous.ok_or(AppError::NotFound)?;
     sqlx::query(
         "UPDATE users SET full_name = $2, role = $3, job_title = $4, department = $5, phone = $6, contract = $7,
-                start_date = $8, end_date = $9, updated_at = now()
+                start_date = $8, end_date = $9, initials = $10, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -105,6 +119,7 @@ pub async fn update(
     .bind(contract)
     .bind(i.start_date)
     .bind(i.end_date)
+    .bind(initials(i.initials)?)
     .execute(&state.pool)
     .await?;
     // A role change takes effect at once: open sessions are closed.

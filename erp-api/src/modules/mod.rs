@@ -5,6 +5,7 @@ pub mod agenda;
 pub mod attendance;
 pub mod clients;
 pub mod dashboard;
+pub mod depenses;
 pub mod documents;
 pub mod leaves;
 pub mod notifications;
