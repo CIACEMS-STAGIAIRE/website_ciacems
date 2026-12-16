@@ -34,6 +34,7 @@ pub const WIPED: &[&str] = &[
     "attendance",
     "auth_events",
     "clients",
+    "document_shares",
     "documents",
     "expense_attachments",
     "expense_counters",

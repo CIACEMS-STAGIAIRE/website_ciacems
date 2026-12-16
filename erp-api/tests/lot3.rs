@@ -125,13 +125,11 @@ async fn documents_upload_permissions_and_download(pool: PgPool) {
     assert_eq!(st, StatusCode::CREATED);
     let secret = serde_json::from_slice::<Value>(&out).unwrap()["id"].as_str().unwrap().to_owned();
 
-    // Refused: wrong content for the extension, unknown type, employee upload, too big.
+    // Refused: wrong content for the extension, unknown type, too big (employees may file: tests/documents.rs).
     let (ct, body) = multipart(&[], Some(("facture.pdf", b"MZ\x90\x00 not a pdf")));
     assert_eq!(app.raw("POST", "/api/documents", Some(&ct), body, &awa).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     let (ct, body) = multipart(&[], Some(("script.html", b"<script>alert(1)</script>")));
     assert_eq!(app.raw("POST", "/api/documents", Some(&ct), body, &awa).await.0, StatusCode::UNPROCESSABLE_ENTITY);
-    let (ct, body) = multipart(&[], Some(("note.txt", b"bonjour")));
-    assert_eq!(app.raw("POST", "/api/documents", Some(&ct), body, &kone).await.0, StatusCode::FORBIDDEN);
     let big = [b"%PDF-1.4\n".as_slice(), &vec![b'a'; 1024 * 1024 + 10]].concat();
     let (ct, body) = multipart(&[], Some(("gros.pdf", &big)));
     assert_eq!(app.raw("POST", "/api/documents", Some(&ct), body, &awa).await.0, StatusCode::UNPROCESSABLE_ENTITY);

@@ -21,7 +21,7 @@ use time::{Date, OffsetDateTime};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::{one_of, opt_text, req_text, require_roles};
+use super::{one_of, opt_text, req_text};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
@@ -31,9 +31,12 @@ use crate::{
 
 pub const CATEGORIES: &[&str] =
     &["courrier_entrant", "courrier_sortant", "contrat", "devis", "facture", "administratif", "rh", "technique", "autre"];
+/// Choices offered by the signature book (unchanged: team or direction).
 pub(crate) const VISIBILITIES: &[&str] = &["equipe", "direction"];
-/// Who files documents and sees those reserved to the direction.
-const OFFICE: &[Role] = &[Role::Admin, Role::Direction, Role::Assistante];
+/// Choices for a document: the author alone, chosen people, direction and assistant, whole team.
+const DOC_VISIBILITIES: &[&str] = &["prive", "personnes", "direction", "equipe"];
+/// Most people a document can be shared with.
+const MAX_SHARES: usize = 50;
 
 fn is_office(me: &CurrentUser) -> bool {
     matches!(me.role(), Some(Role::Admin | Role::Direction | Role::Assistante))
@@ -93,21 +96,72 @@ pub struct Document {
     pub size_bytes: i64,
     pub is_archived: bool,
     pub uploaded_by_name: Option<String>,
+    #[serde(skip)]
+    pub uploaded_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    #[sqlx(skip)]
+    pub is_mine: bool,
+    #[sqlx(skip)]
+    pub can_edit: bool,
+    #[sqlx(skip)]
+    pub shared_with: Vec<Share>,
+}
+
+#[derive(Serialize, FromRow, Clone)]
+pub struct Share {
+    pub id: Uuid,
+    pub full_name: String,
+}
+
+/// Fills in what depends on the caller (`is_mine`, `can_edit`) and the chosen people.
+async fn finish(state: &AppState, me: &CurrentUser, docs: &mut [Document]) -> AppResult<()> {
+    let office = is_office(me);
+    let ids: Vec<Uuid> = docs.iter().filter(|d| d.visibility == "personnes").map(|d| d.id).collect();
+    let shares: Vec<(Uuid, Uuid, String)> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(
+            "SELECT s.document_id, u.id, u.full_name FROM document_shares s JOIN users u ON u.id = s.user_id
+             WHERE s.document_id = ANY($1) ORDER BY lower(u.full_name)",
+        )
+        .bind(&ids)
+        .fetch_all(&state.pool)
+        .await?
+    };
+    for d in docs.iter_mut() {
+        d.is_mine = d.uploaded_by == Some(me.id);
+        d.can_edit = d.is_mine || (office && matches!(d.visibility.as_str(), "equipe" | "direction"));
+        d.shared_with =
+            shares.iter().filter(|(doc, _, _)| *doc == d.id).map(|(_, id, name)| Share { id: *id, full_name: name.clone() }).collect();
+    }
+    Ok(())
 }
 
 macro_rules! document_select {
-    ($tail:literal) => {
+    ($($tail:expr),+) => {
         concat!(
             "SELECT d.id, d.title, d.category, d.reference, d.description, d.doc_date, d.visibility,
                     d.client_id, c.name AS client_name, d.project_id, p.name AS project_name,
-                    d.file_name, d.mime, d.size_bytes, d.is_archived, u.full_name AS uploaded_by_name, d.created_at
+                    d.file_name, d.mime, d.size_bytes, d.is_archived, u.full_name AS uploaded_by_name,
+                    d.uploaded_by, d.created_at
              FROM documents d
              LEFT JOIN clients c ON c.id = d.client_id
              LEFT JOIN projects p ON p.id = d.project_id
              LEFT JOIN users u ON u.id = d.uploaded_by ",
-            $tail
+            $($tail),+
+        )
+    };
+}
+
+/// The one rule for who sees document `d`: `$me` is the caller's id, `$office` whether they are
+/// admin, DG or assistant. Private and shared documents stay hidden from the administrator too.
+macro_rules! visible_to {
+    ($me:literal, $office:literal) => {
+        concat!(
+            "(d.visibility = 'equipe' OR (d.visibility = 'direction' AND ", $office, ") OR d.uploaded_by = ", $me,
+            " OR (d.visibility = 'personnes' AND EXISTS (SELECT 1 FROM document_shares s WHERE s.document_id = d.id AND s.user_id = ",
+            $me, ")))"
         )
     };
 }
@@ -120,6 +174,9 @@ pub struct ListQuery {
     pub project_id: Option<Uuid>,
     #[serde(default)]
     pub archived: bool,
+    /// Only the caller's own uploads.
+    #[serde(default)]
+    pub mine: bool,
 }
 
 /// Documents the caller may see, newest first, with optional search and filters.
@@ -128,9 +185,10 @@ pub async fn list(State(state): State<AppState>, me: CurrentUser, Query(q): Quer
         // LIKE wildcards typed by the user are taken literally.
         format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
     });
-    let rows: Vec<Document> = sqlx::query_as(document_select!(
-        "WHERE d.is_archived = $1
-           AND ($2 OR d.visibility = 'equipe')
+    let mut rows: Vec<Document> = sqlx::query_as(document_select!(
+        "WHERE d.is_archived = $1 AND ",
+        visible_to!("$7", "$2"),
+        " AND (NOT $8 OR d.uploaded_by = $7)
            AND ($3::text IS NULL OR lower(d.title || ' ' || coalesce(d.reference, '') || ' ' || coalesce(d.description, '')
                 || ' ' || d.file_name || ' ' || coalesce(c.name, '')) LIKE $3)
            AND ($4::text IS NULL OR d.category = $4)
@@ -145,8 +203,11 @@ pub async fn list(State(state): State<AppState>, me: CurrentUser, Query(q): Quer
     .bind(q.category.filter(|c| !c.is_empty()))
     .bind(q.client_id)
     .bind(q.project_id)
+    .bind(me.id)
+    .bind(q.mine)
     .fetch_all(&state.pool)
     .await?;
+    finish(&state, &me, &mut rows).await?;
     Ok(Json(json!({ "documents": rows })))
 }
 
@@ -162,6 +223,9 @@ pub struct Meta {
     pub client_id: Option<Uuid>,
     pub project_id: Option<Uuid>,
     pub is_archived: Option<bool>,
+    /// People who see a « personnes » document (ignored for the other choices).
+    #[serde(default)]
+    pub shared_with: Vec<Uuid>,
 }
 
 struct CleanMeta {
@@ -173,9 +237,12 @@ struct CleanMeta {
     visibility: String,
     client_id: Option<Uuid>,
     project_id: Option<Uuid>,
+    shared_with: Vec<Uuid>,
 }
 
-async fn clean(state: &AppState, m: Meta, fallback_title: &str) -> AppResult<CleanMeta> {
+/// `author` is who filed the document (never stored among the chosen people); `default_visibility`
+/// applies when none is sent.
+async fn clean(state: &AppState, m: Meta, fallback_title: &str, author: Option<Uuid>, default_visibility: &str) -> AppResult<CleanMeta> {
     let title = match opt_text(m.title, 200, "Le titre")? {
         Some(t) => t,
         None => req_text(fallback_title.to_owned(), 200, "Le titre")?,
@@ -188,15 +255,38 @@ async fn clean(state: &AppState, m: Meta, fallback_title: &str) -> AppResult<Cle
         let found: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM projects WHERE id = $1").bind(p).fetch_optional(&state.pool).await?;
         found.ok_or_else(|| AppError::BadRequest("Projet introuvable.".into()))?;
     }
+    let visibility = one_of(m.visibility.as_deref().unwrap_or(default_visibility), DOC_VISIBILITIES, "Visibilité")?;
+    let mut shared_with = Vec::new();
+    if visibility == "personnes" {
+        for id in m.shared_with {
+            if Some(id) != author && !shared_with.contains(&id) {
+                shared_with.push(id);
+            }
+        }
+        if shared_with.is_empty() {
+            return Err(bad("Choisissez au moins une personne."));
+        }
+        if shared_with.len() > MAX_SHARES {
+            return Err(bad("50 personnes au plus."));
+        }
+        let (active,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE id = ANY($1) AND is_active")
+            .bind(&shared_with)
+            .fetch_one(&state.pool)
+            .await?;
+        if active != shared_with.len() as i64 {
+            return Err(bad("Personne introuvable ou désactivée."));
+        }
+    }
     Ok(CleanMeta {
         title,
         category: one_of(m.category.as_deref().unwrap_or("autre"), CATEGORIES, "Catégorie")?,
         reference: opt_text(m.reference, 80, "La référence")?,
         description: opt_text(m.description, 4000, "La description")?,
         doc_date: m.doc_date,
-        visibility: one_of(m.visibility.as_deref().unwrap_or("equipe"), VISIBILITIES, "Visibilité")?,
+        visibility,
         client_id: m.client_id,
         project_id: m.project_id,
+        shared_with,
     })
 }
 
@@ -212,9 +302,8 @@ fn bad(msg: &str) -> AppError {
     AppError::BadRequest(msg.to_owned())
 }
 
-/// Multipart upload: one `file` part plus the metadata fields.
+/// Multipart upload, open to every account: one `file` part plus the metadata fields.
 pub async fn upload(State(state): State<AppState>, me: CurrentUser, mut form: Multipart) -> AppResult<(StatusCode, Json<Value>)> {
-    require_roles(&me, OFFICE)?;
     let id = Uuid::new_v4();
     tokio::fs::create_dir_all(&state.config.documents_dir).await.map_err(|e| AppError::Internal(e.into()))?;
     let tmp = state.config.documents_dir.join(format!(".{id}.part"));
@@ -274,6 +363,14 @@ async fn receive(
             "reference" => meta.reference = text,
             "description" => meta.description = text,
             "visibility" => meta.visibility = text,
+            "shared_with" => {
+                if let Some(v) = text.as_deref() {
+                    if meta.shared_with.len() > MAX_SHARES {
+                        return Err(bad("50 personnes au plus."));
+                    }
+                    meta.shared_with.push(uuid(v)?);
+                }
+            }
             "doc_date" => {
                 meta.doc_date = match text {
                     Some(v) => Some(
@@ -295,9 +392,30 @@ async fn receive(
         bad("Type de fichier refusé ou contenu qui ne correspond pas à l'extension. Acceptés : PDF, images (PNG, JPG, WebP), Word, Excel, PowerPoint, OpenDocument, ZIP, TXT, CSV.")
     })?;
     let fallback = file_name.rsplit_once('.').map(|(b, _)| b).unwrap_or(&file_name).to_owned();
-    let m = clean(state, meta, &fallback).await?;
+    let m = clean(state, meta, &fallback, Some(me.id), if is_office(me) { "equipe" } else { "prive" }).await?;
     tokio::fs::rename(tmp, path_of(state, id)).await.map_err(|e| AppError::Internal(e.into()))?;
-    let inserted = sqlx::query(
+    let inserted = insert(state, me, id, &m, &file_name, mime, size, &sha256).await;
+    if let Err(e) = inserted {
+        let _ = tokio::fs::remove_file(path_of(state, id)).await;
+        return Err(e);
+    }
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
+}
+
+/// The document row and its chosen people, together or not at all.
+#[allow(clippy::too_many_arguments)]
+async fn insert(
+    state: &AppState,
+    me: &CurrentUser,
+    id: Uuid,
+    m: &CleanMeta,
+    file_name: &str,
+    mime: &str,
+    size: usize,
+    sha256: &str,
+) -> AppResult<()> {
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
         "INSERT INTO documents (id, title, category, reference, description, doc_date, visibility, client_id, project_id,
                                 file_name, mime, size_bytes, sha256, uploaded_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
@@ -311,30 +429,58 @@ async fn receive(
     .bind(&m.visibility)
     .bind(m.client_id)
     .bind(m.project_id)
-    .bind(&file_name)
+    .bind(file_name)
     .bind(mime)
     .bind(size as i64)
-    .bind(&sha256)
+    .bind(sha256)
     .bind(me.id)
-    .execute(&state.pool)
-    .await;
-    if let Err(e) = inserted {
-        let _ = tokio::fs::remove_file(path_of(state, id)).await;
-        return Err(e.into());
-    }
-    Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
+    .execute(&mut *tx)
+    .await?;
+    replace_shares(&mut tx, id, &m.shared_with).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
+async fn replace_shares(tx: &mut sqlx::PgConnection, id: Uuid, people: &[Uuid]) -> AppResult<()> {
+    sqlx::query("DELETE FROM document_shares WHERE document_id = $1").bind(id).execute(&mut *tx).await?;
+    if !people.is_empty() {
+        sqlx::query("INSERT INTO document_shares (document_id, user_id) SELECT $1, unnest($2::uuid[])")
+            .bind(id)
+            .bind(people)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The document if the caller may see it; otherwise 404, so its existence is not revealed.
 async fn visible(state: &AppState, me: &CurrentUser, id: Uuid) -> AppResult<Document> {
-    let d: Document = sqlx::query_as(document_select!("WHERE d.id = $1"))
+    let mut d: Document = sqlx::query_as(document_select!("WHERE d.id = $1 AND ", visible_to!("$2", "$3")))
         .bind(id)
+        .bind(me.id)
+        .bind(is_office(me))
         .fetch_optional(&state.pool)
         .await?
         .ok_or(AppError::NotFound)?;
-    if d.visibility == "direction" && !is_office(me) {
-        return Err(AppError::NotFound);
-    }
+    finish(state, me, std::slice::from_mut(&mut d)).await?;
     Ok(d)
+}
+
+#[derive(Serialize, FromRow)]
+pub struct Recipient {
+    pub id: Uuid,
+    pub full_name: String,
+    pub job_title: Option<String>,
+}
+
+/// People a document can be shared with: active accounts except the caller.
+pub async fn recipients(State(state): State<AppState>, me: CurrentUser) -> AppResult<Json<Value>> {
+    let people: Vec<Recipient> =
+        sqlx::query_as("SELECT id, full_name, job_title FROM users WHERE is_active AND id <> $1 ORDER BY lower(full_name)")
+            .bind(me.id)
+            .fetch_all(&state.pool)
+            .await?;
+    Ok(Json(json!({ "people": people })))
 }
 
 pub async fn get(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
@@ -406,11 +552,19 @@ pub(crate) fn tokio_util_stream(f: tokio::fs::File) -> impl futures_util::Stream
     })
 }
 
-/// Edits the description, or archives / restores a document.
+/// Edits the description and visibility, or archives / restores a document. The author always
+/// may; the admin, DG and assistant may on « equipe » and « direction » documents.
 pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, Json(m): Json<Meta>) -> AppResult<StatusCode> {
-    require_roles(&me, OFFICE)?;
+    let d = visible(&state, &me, id).await?;
+    if !d.can_edit {
+        return Err(AppError::Forbidden);
+    }
     let archived = m.is_archived;
-    let c = clean(&state, m, "").await?;
+    let c = clean(&state, m, "", d.uploaded_by, &d.visibility).await?;
+    if !d.is_mine && matches!(c.visibility.as_str(), "prive" | "personnes") {
+        return Err(bad("Seul l'auteur peut rendre ce document privé ou le réserver à des personnes choisies."));
+    }
+    let mut tx = state.pool.begin().await?;
     let r = sqlx::query(
         "UPDATE documents SET title = $2, category = $3, reference = $4, description = $5, doc_date = $6, visibility = $7,
                 client_id = $8, project_id = $9, is_archived = coalesce($10, is_archived), updated_at = now()
@@ -426,17 +580,20 @@ pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
     .bind(c.client_id)
     .bind(c.project_id)
     .bind(archived)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    replace_shares(&mut tx, id, &c.shared_with).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Permanent deletion, administrator only (others archive).
+/// Permanent deletion, administrator only (others archive), and only of a document they see.
 pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     me.require(Role::Admin)?;
+    visible(&state, &me, id).await?;
     let r = sqlx::query("DELETE FROM documents WHERE id = $1").bind(id).execute(&state.pool).await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
@@ -447,9 +604,13 @@ pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Number of documents filed in the last 7 days (dashboard).
+/// Number of team and direction documents filed in the last 7 days (dashboard); private and
+/// shared ones are left out.
 pub async fn recent_count(state: &AppState) -> AppResult<i64> {
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM documents WHERE created_at > now() - interval '7 days' AND NOT is_archived")
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM documents
+         WHERE created_at > now() - interval '7 days' AND NOT is_archived AND visibility IN ('equipe', 'direction')",
+    )
         .fetch_one(&state.pool)
         .await?;
     Ok(n)

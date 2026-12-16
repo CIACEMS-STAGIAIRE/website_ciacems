@@ -76,6 +76,7 @@ pub fn build_router(state: AppState) -> Router {
                 // Room for the file and the form fields around it.
                 .layer(DefaultBodyLimit::max(state.config.document_max_bytes + 64 * 1024)),
         )
+        .route("/documents/destinataires", get(documents::recipients))
         .route("/documents/{id}", get(documents::get).put(documents::update).delete(documents::delete))
         .route("/documents/{id}/file", get(documents::file))
         .route("/sales", get(sales::documents::list).post(sales::documents::create))
