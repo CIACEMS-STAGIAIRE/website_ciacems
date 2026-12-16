@@ -33,6 +33,7 @@ pub const GROUPS: &[&str] = &[
     "conges",
     "courriers",
     "projets",
+    "sauvegardes",
     "autres",
 ];
 
@@ -91,6 +92,8 @@ pub fn group_of(kind: &str) -> &'static str {
         "courriers"
     } else if starts(&["project_"]) {
         "projets"
+    } else if starts(&["backup_", "drive_"]) {
+        "sauvegardes"
     } else {
         "autres"
     }
@@ -220,6 +223,8 @@ mod tests {
             ("holiday_added", "conges"),
             ("letter_validated", "courriers"),
             ("project_deleted", "projets"),
+            ("backup_failed", "sauvegardes"),
+            ("drive_connected", "sauvegardes"),
             ("inconnu", "autres"),
         ] {
             assert_eq!(group_of(kind), group, "{kind}");

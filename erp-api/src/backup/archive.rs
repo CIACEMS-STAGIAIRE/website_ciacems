@@ -61,26 +61,28 @@ pub fn encrypted(
     tokio::task::JoinHandle<anyhow::Result<()>>,
 )> {
     let recipient = parse_recipient(recipient)?;
+    // Absolute paths: with GNU tar a relative -C follows the previous one.
     let docs = documents_dir
         .canonicalize()
         .context("dossier des documents introuvable")?;
-    let (parent, name) = match (docs.parent(), docs.file_name()) {
-        (Some(p), Some(n)) => (p.to_owned(), n.to_string_lossy().into_owned()),
-        _ => bail!("dossier des documents invalide"),
-    };
+    let work = work
+        .canonicalize()
+        .context("dossier de travail introuvable")?;
+    // Whatever the volume is called, its content goes under "documents/".
     let mut tar = Command::new("tar");
     tar.arg("cf")
         .arg("-")
         .arg("-C")
-        .arg(work)
+        .arg(&work)
         .arg(README)
         .arg(DUMP)
         .arg("-C")
-        .arg(&parent);
+        .arg(&docs);
     for skip in SKIPPED {
-        tar.arg(format!("--exclude={name}/{skip}"));
+        tar.arg(format!("--exclude=./{skip}"));
     }
-    tar.arg(&name)
+    tar.arg("--transform=s,^\\./,documents/,")
+        .arg(".")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

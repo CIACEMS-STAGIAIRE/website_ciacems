@@ -15,6 +15,8 @@ use crate::{security::client::Client, state::AppState, users};
 /// Accounts, settings and the vaults (real secrets, not trials).
 pub const KEPT: &[&str] = &[
     "_sqlx_migrations",
+    "backups",
+    "drive_connection",
     "users",
     "billing_settings",
     "expense_structures",
@@ -28,6 +30,7 @@ pub const KEPT: &[&str] = &[
 
 /// The trial data, its numbering counters, sessions and the sign-in log.
 pub const WIPED: &[&str] = &[
+    "drive_oauth_states",
     "activity_reports",
     "agenda_events",
     "agenda_feeds",

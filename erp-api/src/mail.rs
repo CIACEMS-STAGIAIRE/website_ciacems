@@ -155,6 +155,26 @@ pub mod templates {
         }
     }
 
+    pub fn backup_failed(to: &str, name: &str, reason: &str) -> Email {
+        Email {
+            to: to.into(),
+            subject: "Sauvegarde de l'ERP échouée".into(),
+            body: format!(
+                "Bonjour {name},\n\nLa sauvegarde de l'ERP vers Google Drive a échoué :\n\n    {reason}\n\nLa page Administration → Sauvegardes donne le détail ; vous pouvez y relancer une sauvegarde.{SIGNATURE}"
+            ),
+        }
+    }
+
+    pub fn backup_stale(to: &str, name: &str, since: &str) -> Email {
+        Email {
+            to: to.into(),
+            subject: "Aucune sauvegarde de l'ERP depuis 48 h".into(),
+            body: format!(
+                "Bonjour {name},\n\nAucune sauvegarde de l'ERP n'a réussi depuis {since}.\nOuvrez Administration → Sauvegardes pour voir la cause et relancer une sauvegarde.{SIGNATURE}"
+            ),
+        }
+    }
+
     pub fn account_locked(to: &str, name: &str, until: &str) -> Email {
         Email {
             to: to.into(),
