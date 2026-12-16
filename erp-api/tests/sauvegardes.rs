@@ -433,7 +433,18 @@ async fn sauvegarde_interrompue_liberee(pool: PgPool) {
         .execute(&t.app.state.pool)
         .await
         .unwrap();
-    backup::recover(&t.app.state.pool).await.unwrap();
+    // The plain dump of the cut backup is still on disk.
+    let left = t
+        .app
+        .state
+        .config
+        .documents_dir
+        .join(".sauvegarde-en-cours")
+        .join(stuck.to_string());
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("base.dump"), b"dump en clair").unwrap();
+    backup::recover(&t.app.state).await.unwrap();
+    assert!(!left.exists(), "le dump en clair est resté sur le disque");
     let b = page(&t).await["backups"]
         .as_array()
         .unwrap()

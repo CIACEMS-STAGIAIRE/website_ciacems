@@ -225,10 +225,14 @@ impl Drive {
     }
 
     /// Resumable upload of the chunks as they come. Every chunk but the last is a
-    /// multiple of 256 KiB; the total is only known with the last one.
+    /// multiple of 256 KiB; the total is only known with the last one. An empty
+    /// chunk marks the end: if the stream stops without it, the upload is left
+    /// unfinished, so no partial file appears. An access token that expires on
+    /// the way (they last an hour) is renewed from `refresh` into `access`.
     pub async fn upload(
         &self,
-        access: &str,
+        refresh: &str,
+        access: &mut String,
         folder: &str,
         name: &str,
         mut chunks: mpsc::Receiver<Vec<u8>>,
@@ -243,7 +247,7 @@ impl Drive {
                     ("fields", "id,name,size,createdTime"),
                 ],
             )?)
-            .bearer_auth(access)
+            .bearer_auth(&*access)
             .header(header::CONTENT_TYPE, "application/json; charset=UTF-8")
             .header("X-Upload-Content-Type", "application/octet-stream")
             .body(json!({"name": name, "parents": [folder]}).to_string())
@@ -259,13 +263,17 @@ impl Drive {
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned)
             .ok_or_else(|| anyhow!("Google n'a pas ouvert de session d'envoi"))?;
-        let mut current = chunks.recv().await.ok_or_else(|| anyhow!("archive vide"))?;
+        let interrupted = || anyhow!("archive interrompue avant la fin");
+        let mut current = chunks.recv().await.ok_or_else(interrupted)?;
+        if current.is_empty() {
+            bail!("archive vide");
+        }
         let mut offset = 0u64;
         loop {
-            let next = chunks.recv().await;
-            let last = next.is_none();
+            let next = chunks.recv().await.ok_or_else(interrupted)?;
+            let last = next.is_empty();
             let done = self
-                .send_chunk(&session, access, offset, &current, last, retry_ms)
+                .send_chunk(&session, refresh, access, offset, &current, last, retry_ms)
                 .await?;
             offset += current.len() as u64;
             if last {
@@ -279,16 +287,18 @@ impl Drive {
                 }
                 return Ok(file);
             }
-            current = next.expect("not last");
+            current = next;
         }
     }
 
     /// One chunk, retried after asking Google how much it already holds.
     /// Returns the file's metadata once the last chunk is accepted.
+    #[allow(clippy::too_many_arguments)]
     async fn send_chunk(
         &self,
         session: &str,
-        access: &str,
+        refresh: &str,
+        access: &mut String,
         offset: u64,
         data: &[u8],
         last: bool,
@@ -302,12 +312,13 @@ impl Drive {
         };
         let mut from = 0usize;
         let mut attempt = 0u32;
+        let mut renewed = false;
         loop {
             let range = format!("bytes {}-{}/{total}", offset + from as u64, end - 1);
             let sent = self
                 .http
                 .put(session)
-                .bearer_auth(access)
+                .bearer_auth(&*access)
                 .header(header::CONTENT_RANGE, range)
                 .body(data[from..].to_vec())
                 .send()
@@ -323,6 +334,15 @@ impl Drive {
                     true
                 }
                 Ok(resp) if resp.status().is_success() => return Ok(Some(json_of(resp).await?)),
+                Ok(resp) if resp.status() == StatusCode::UNAUTHORIZED && !renewed => {
+                    // The hour is up: a new access token, the same chunk again.
+                    renewed = true;
+                    *access = self
+                        .access_token(refresh)
+                        .await
+                        .map_err(anyhow::Error::from)?;
+                    continue;
+                }
                 Ok(resp)
                     if !(resp.status().is_server_error()
                         || resp.status() == StatusCode::TOO_MANY_REQUESTS
@@ -337,7 +357,7 @@ impl Drive {
                         if let Ok(resp) = self
                             .http
                             .put(session)
-                            .bearer_auth(access)
+                            .bearer_auth(&*access)
                             .header(header::CONTENT_RANGE, "bytes */*")
                             .send()
                             .await

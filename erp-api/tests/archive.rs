@@ -105,9 +105,29 @@ async fn morceaux_de_taille_fixe() {
     let s = setup();
     let parts = collect(&s, 256 * 1024).await;
     assert!(parts.len() >= 3, "{}", parts.len());
+    // An empty chunk marks the end of a complete archive.
+    let (end, parts) = parts.split_last().unwrap();
+    assert!(end.is_empty());
     let (last, full) = parts.split_last().unwrap();
     assert!(full.iter().all(|p| p.len() == 256 * 1024));
     assert!(!last.is_empty() && last.len() <= 256 * 1024);
+}
+
+/// tar fails: the stream ends without the end mark, so no upload is ever finished.
+#[tokio::test]
+async fn tar_en_echec_sans_marque_de_fin() {
+    let s = setup();
+    let recipient = s.identity.to_public().to_string();
+    // A file where the documents folder should be: tar has already sent the
+    // read-me and the dump when it fails on it.
+    let not_a_dir = s.docs.join("gros.bin");
+    let (mut rx, task) = archive::encrypted(&s.work, &not_a_dir, &recipient, 1024).unwrap();
+    let mut parts = Vec::new();
+    while let Some(p) = rx.recv().await {
+        parts.push(p);
+    }
+    assert!(task.await.unwrap().is_err());
+    assert!(parts.iter().all(|p| !p.is_empty()), "marque de fin envoyée");
 }
 
 #[tokio::test]

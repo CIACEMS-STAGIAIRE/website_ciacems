@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
 }
 
 async fn serve(state: AppState) -> Result<()> {
-    erp_api::backup::recover(&state.pool).await.context("backups: recovery failed")?;
+    erp_api::backup::recover(&state).await.context("backups: recovery failed")?;
     let nightly = state.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60));

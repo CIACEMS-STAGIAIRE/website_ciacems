@@ -271,7 +271,7 @@ async fn attempt(state: &AppState, work: &PathBuf) -> Result<Done, String> {
         if round > 0 {
             tokio::time::sleep(Duration::from_millis(config.backup_retry_ms * 4)).await;
         }
-        let access = match drive.access_token(&refresh).await {
+        let mut access = match drive.access_token(&refresh).await {
             Ok(a) => a,
             Err(DriveError::Revoked) => return Err(DriveError::Revoked.to_string()),
             Err(e) => {
@@ -298,7 +298,14 @@ async fn attempt(state: &AppState, work: &PathBuf) -> Result<Done, String> {
         )
         .map_err(fail)?;
         let uploaded = drive
-            .upload(&access, &folder_id, &name, chunks, config.backup_retry_ms)
+            .upload(
+                &refresh,
+                &mut access,
+                &folder_id,
+                &name,
+                chunks,
+                config.backup_retry_ms,
+            )
             .await;
         let archived = task.await.map_err(|e| e.to_string())?;
         // A failed upload stops the archive too: its error is the consequence, not the cause.
@@ -350,10 +357,17 @@ async fn prune(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// At start-up: a backup still "running" was cut by the restart.
-pub async fn recover(pool: &PgPool) -> anyhow::Result<()> {
+/// At start-up: a backup still "running" was cut by the restart. Its work
+/// folder holds the database dump in clear: it goes first.
+pub async fn recover(state: &AppState) -> anyhow::Result<()> {
+    let work = state.config.documents_dir.join(WORK);
+    match tokio::fs::remove_dir_all(&work).await {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e).context("dossier de travail de la sauvegarde"),
+    }
     sqlx::query("UPDATE backups SET status = 'echouee', finished_at = now(), error = 'Interrompue (redémarrage du serveur).' WHERE status = 'en_cours'")
-        .execute(pool)
+        .execute(&state.pool)
         .await?;
     Ok(())
 }

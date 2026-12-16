@@ -49,7 +49,9 @@ impl Write for ChunkSink {
 }
 
 /// Starts the archive of `work` (read-me and dump) and `documents_dir`, encrypted to
-/// `recipient`. The task ends with tar's or age's error, if any.
+/// `recipient`. Chunks of `chunk` bytes, then an empty chunk once tar and age
+/// have both succeeded: a stream that stops without it is a failed archive.
+/// The task ends with tar's or age's error, if any.
 #[allow(clippy::type_complexity)]
 pub fn encrypted(
     work: &Path,
@@ -96,7 +98,7 @@ pub fn encrypted(
             s
         });
         let mut stdout = child.stdout.take().expect("piped");
-        let streamed = (|| -> anyhow::Result<()> {
+        let streamed = (|| -> anyhow::Result<ChunkSink> {
             let encryptor = age::Encryptor::with_recipients(std::iter::once(
                 recipient.as_ref() as &dyn age::Recipient
             ))
@@ -112,17 +114,19 @@ pub fn encrypted(
                 let last = std::mem::take(&mut sink.buf);
                 sink.push(last)?;
             }
-            Ok(())
+            Ok(sink)
         })();
         if streamed.is_err() {
             let _ = child.kill();
         }
         let status = child.wait()?;
         let message = errors.join().unwrap_or_default();
-        streamed?;
+        let mut sink = streamed?;
         if !status.success() {
+            // No end mark: the upload is dropped, never finished.
             bail!("l'archive des documents a échoué : {}", message.trim());
         }
+        sink.push(Vec::new())?;
         Ok(())
     });
     Ok((rx, task))

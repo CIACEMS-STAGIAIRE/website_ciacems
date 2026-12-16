@@ -23,7 +23,6 @@ pub const CODE: &str = "code-de-test";
 pub const CLIENT_ID: &str = "client-de-test";
 pub const CLIENT_SECRET: &str = "secret-de-test";
 const REFRESH: &str = "refresh-de-test";
-const ACCESS: &str = "access-de-test";
 const QUANTUM: usize = 256 * 1024;
 
 #[derive(Clone, Debug)]
@@ -44,6 +43,9 @@ struct Inner {
     data_puts: usize,
     fail_put: Option<usize>,
     revoked: bool,
+    /// Access tokens are `access-de-test-<generation>`; only the current one works.
+    generation: u64,
+    expire_after_put: Option<usize>,
     down: bool,
     base: String,
 }
@@ -116,6 +118,13 @@ impl FakeDrive {
         i.fail_put = Some(i.data_puts + n);
     }
 
+    /// Once the n-th data PUT (counted from now) is accepted, the access token
+    /// expires, as Google's do after an hour.
+    pub fn expire_token_after_chunk(&self, n: usize) {
+        let mut i = self.inner.lock().unwrap();
+        i.expire_after_put = Some(i.data_puts + n);
+    }
+
     pub fn revoke(&self) {
         self.inner.lock().unwrap().revoked = true;
     }
@@ -144,8 +153,13 @@ impl FakeDrive {
 
 type St = State<Arc<Mutex<Inner>>>;
 
-fn authorized(h: &HeaderMap) -> bool {
-    h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {ACCESS}"))
+fn access(generation: u64) -> String {
+    format!("access-de-test-{generation}")
+}
+
+fn authorized(s: &Arc<Mutex<Inner>>, h: &HeaderMap) -> bool {
+    let current = format!("Bearer {}", access(s.lock().unwrap().generation));
+    h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) == Some(current.as_str())
 }
 
 fn unauthorized() -> Response {
@@ -178,14 +192,15 @@ async fn token(State(s): St, body: String) -> Response {
             if form.get("code").map(String::as_str) == Some(CODE)
                 && form.contains_key("redirect_uri") =>
         {
-            Json(json!({"access_token": ACCESS, "refresh_token": REFRESH, "expires_in": 3599}))
+            Json(json!({"access_token": access(s.lock().unwrap().generation), "refresh_token": REFRESH, "expires_in": 3599}))
                 .into_response()
         }
         Some("refresh_token")
             if form.get("refresh_token").map(String::as_str) == Some(REFRESH)
                 && !s.lock().unwrap().revoked =>
         {
-            Json(json!({"access_token": ACCESS, "expires_in": 3599})).into_response()
+            Json(json!({"access_token": access(s.lock().unwrap().generation), "expires_in": 3599}))
+                .into_response()
         }
         _ => (
             StatusCode::BAD_REQUEST,
@@ -195,15 +210,15 @@ async fn token(State(s): St, body: String) -> Response {
     }
 }
 
-async fn about(h: HeaderMap) -> Response {
-    if !authorized(&h) {
+async fn about(State(s): St, h: HeaderMap) -> Response {
+    if !authorized(&s, &h) {
         return unauthorized();
     }
     Json(json!({"user": {"emailAddress": EMAIL}})).into_response()
 }
 
 async fn list(State(s): St, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
-    if !authorized(&h) {
+    if !authorized(&s, &h) {
         return unauthorized();
     }
     let query = q.get("q").cloned().unwrap_or_default();
@@ -227,7 +242,7 @@ async fn list(State(s): St, h: HeaderMap, Query(q): Query<HashMap<String, String
 }
 
 async fn one(State(s): St, h: HeaderMap, Path(id): Path<String>) -> Response {
-    if !authorized(&h) {
+    if !authorized(&s, &h) {
         return unauthorized();
     }
     match s.lock().unwrap().files.iter().find(|f| f.id == id) {
@@ -237,7 +252,7 @@ async fn one(State(s): St, h: HeaderMap, Path(id): Path<String>) -> Response {
 }
 
 async fn create_folder(State(s): St, h: HeaderMap, Json(b): Json<Value>) -> Response {
-    if !authorized(&h) {
+    if !authorized(&s, &h) {
         return unauthorized();
     }
     assert_eq!(b["mimeType"], "application/vnd.google-apps.folder");
@@ -257,7 +272,7 @@ async fn create_folder(State(s): St, h: HeaderMap, Json(b): Json<Value>) -> Resp
 }
 
 async fn remove(State(s): St, h: HeaderMap, Path(id): Path<String>) -> Response {
-    if !authorized(&h) {
+    if !authorized(&s, &h) {
         return unauthorized();
     }
     let mut i = s.lock().unwrap();
@@ -276,7 +291,7 @@ async fn begin(
     Query(q): Query<HashMap<String, String>>,
     Json(b): Json<Value>,
 ) -> Response {
-    if !authorized(&h) {
+    if !authorized(&s, &h) {
         return unauthorized();
     }
     assert_eq!(q.get("uploadType").map(String::as_str), Some("resumable"));
@@ -328,6 +343,9 @@ async fn chunk(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
+    if !authorized(&s, &h) {
+        return unauthorized();
+    }
     let mut i = s.lock().unwrap();
     if i.down {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -369,6 +387,10 @@ async fn chunk(
         .unwrap()
         .2
         .extend_from_slice(&body);
+    if i.expire_after_put == Some(i.data_puts) {
+        i.expire_after_put = None;
+        i.generation += 1;
+    }
     if !last {
         return incomplete(stored + body.len());
     }

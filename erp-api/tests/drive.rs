@@ -17,16 +17,30 @@ async fn setup() -> (FakeDrive, Config, Drive) {
     (fake, c, drive)
 }
 
-/// Sends `bytes` in chunks of `size`, as the archive does.
+/// Sends `bytes` in chunks of `size`, then the end mark, as the archive does.
 fn chunks(bytes: &[u8], size: usize) -> mpsc::Receiver<Vec<u8>> {
+    stream(bytes, size, true)
+}
+
+fn stream(bytes: &[u8], size: usize, complete: bool) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel(4);
-    let parts: Vec<Vec<u8>> = bytes.chunks(size).map(<[u8]>::to_vec).collect();
+    let mut parts: Vec<Vec<u8>> = bytes.chunks(size).map(<[u8]>::to_vec).collect();
+    if complete {
+        parts.push(Vec::new());
+    }
     tokio::spawn(async move {
         for p in parts {
             tx.send(p).await.unwrap();
         }
     });
     rx
+}
+
+async fn refresh(drive: &Drive) -> String {
+    drive
+        .exchange_code(fake_drive::CODE, "http://localhost:5174/sauvegardes/google")
+        .await
+        .unwrap()
 }
 
 fn noise(n: usize) -> Vec<u8> {
@@ -90,12 +104,14 @@ async fn dossier_cree_une_fois() {
 #[tokio::test]
 async fn envoi_en_plusieurs_morceaux() {
     let (fake, c, drive) = setup().await;
-    let a = access(&drive).await;
+    let r = refresh(&drive).await;
+    let mut a = drive.access_token(&r).await.unwrap();
     let folder = drive.ensure_folder(&a, None).await.unwrap();
     let data = noise(1_300_000);
     let up = drive
         .upload(
-            &a,
+            &r,
+            &mut a,
             &folder,
             "erp-ciacems-2027-01-01-0200.tar.age",
             chunks(&data, c.backup_chunk_bytes),
@@ -113,12 +129,14 @@ async fn envoi_en_plusieurs_morceaux() {
 #[tokio::test]
 async fn envoi_d_un_multiple_exact() {
     let (fake, c, drive) = setup().await;
-    let a = access(&drive).await;
+    let r = refresh(&drive).await;
+    let mut a = drive.access_token(&r).await.unwrap();
     let folder = drive.ensure_folder(&a, None).await.unwrap();
     let data = noise(c.backup_chunk_bytes * 2);
     drive
         .upload(
-            &a,
+            &r,
+            &mut a,
             &folder,
             "erp-ciacems-2027-01-01-0200.tar.age",
             chunks(&data, c.backup_chunk_bytes),
@@ -132,13 +150,15 @@ async fn envoi_d_un_multiple_exact() {
 #[tokio::test]
 async fn morceau_en_echec_reessaye() {
     let (fake, c, drive) = setup().await;
-    let a = access(&drive).await;
+    let r = refresh(&drive).await;
+    let mut a = drive.access_token(&r).await.unwrap();
     let folder = drive.ensure_folder(&a, None).await.unwrap();
     let data = noise(1_300_000);
     fake.fail_chunk_once(2);
     drive
         .upload(
-            &a,
+            &r,
+            &mut a,
             &folder,
             "erp-ciacems-2027-01-01-0200.tar.age",
             chunks(&data, c.backup_chunk_bytes),
@@ -152,12 +172,14 @@ async fn morceau_en_echec_reessaye() {
 #[tokio::test]
 async fn envoi_impossible_echoue() {
     let (fake, c, drive) = setup().await;
-    let a = access(&drive).await;
+    let r = refresh(&drive).await;
+    let mut a = drive.access_token(&r).await.unwrap();
     let folder = drive.ensure_folder(&a, None).await.unwrap();
     fake.set_down(true);
     let r = drive
         .upload(
-            &a,
+            &r,
+            &mut a,
             &folder,
             "erp-ciacems-2027-01-01-0200.tar.age",
             chunks(&noise(1000), c.backup_chunk_bytes),
@@ -185,7 +207,8 @@ async fn acces_revoque_reconnu() {
 #[tokio::test]
 async fn liste_et_suppression() {
     let (fake, _c, drive) = setup().await;
-    let a = access(&drive).await;
+    let r = refresh(&drive).await;
+    let a = drive.access_token(&r).await.unwrap();
     let folder = drive.ensure_folder(&a, None).await.unwrap();
     let t = time::macros::datetime!(2027-01-01 2:00 UTC);
     let id = fake.put_file(&folder, "erp-ciacems-2027-01-01-0200.tar.age", t);
@@ -198,4 +221,48 @@ async fn liste_et_suppression() {
     assert_eq!(listed[1].size, 1);
     drive.delete(&a, &id).await.unwrap();
     assert_eq!(drive.list(&a, &folder).await.unwrap().len(), 1);
+}
+
+/// Google access tokens last an hour: a long upload renews its token and goes on.
+#[tokio::test]
+async fn jeton_expire_pendant_l_envoi() {
+    let (fake, c, drive) = setup().await;
+    let r = refresh(&drive).await;
+    let mut a = drive.access_token(&r).await.unwrap();
+    let folder = drive.ensure_folder(&a, None).await.unwrap();
+    let data = noise(1_300_000);
+    fake.expire_token_after_chunk(1);
+    drive
+        .upload(
+            &r,
+            &mut a,
+            &folder,
+            "erp-ciacems-2027-01-01-0200.tar.age",
+            chunks(&data, c.backup_chunk_bytes),
+            1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(fake.files()[0].bytes, data);
+}
+
+/// The archive stops without its end mark: the upload is never finished.
+#[tokio::test]
+async fn archive_coupee_rien_sur_le_drive() {
+    let (fake, c, drive) = setup().await;
+    let r = refresh(&drive).await;
+    let mut a = drive.access_token(&r).await.unwrap();
+    let folder = drive.ensure_folder(&a, None).await.unwrap();
+    let up = drive
+        .upload(
+            &r,
+            &mut a,
+            &folder,
+            "erp-ciacems-2027-01-01-0200.tar.age",
+            stream(&noise(1_300_000), c.backup_chunk_bytes, false),
+            1,
+        )
+        .await;
+    assert!(up.is_err());
+    assert!(fake.files().is_empty());
 }
