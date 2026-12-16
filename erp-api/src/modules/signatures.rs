@@ -31,6 +31,7 @@ use super::{
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
     mail::Email,
     pdfsign,
     security::client::Client,
@@ -39,6 +40,15 @@ use crate::{
 };
 
 const OFFICE: &[Role] = &[Role::Admin, Role::Direction, Role::Assistante];
+
+/// One journal line about a request: « Réf — Titre ».
+async fn trace_request(state: &AppState, me: &CurrentUser, client: &Client, kind: &str, r: &Request) {
+    let mut detail = format!("{} — {}", r.reference, r.title);
+    if kind == "signature_requested" {
+        detail.push_str(&format!(" → {}", r.signer_name));
+    }
+    journal::trace(state, me, client, kind, detail).await;
+}
 const MAX_BATCH: usize = 30;
 
 const MONTHS: [&str; 12] =
@@ -454,6 +464,7 @@ async fn create_from(state: &AppState, me: &CurrentUser, client: &Client, tmp: &
     }
     event(state, id, me.id, "soumis", note.as_deref(), client, Some(&file.sha256)).await?;
     let r = fetch(state, id).await?;
+    trace_request(state, me, client, "signature_requested", &r).await;
     tell_signer(state, &r, &me.full_name, false).await?;
     Ok(r)
 }
@@ -534,6 +545,7 @@ async fn replace_version(
     }
     event(state, id, me.id, "nouvelle_version", note.as_deref(), client, Some(&file.sha256)).await?;
     let r = fetch(state, id).await?;
+    trace_request(state, me, client, "signature_new_version", &r).await;
     tell_signer(state, &r, &me.full_name, true).await?;
     Ok(r)
 }
@@ -592,7 +604,10 @@ pub(crate) async fn withdraw(state: &AppState, me: &CurrentUser, client: &Client
     if changed.rows_affected() == 0 {
         return Err(AppError::Conflict("Un document signé ne peut plus être retiré du parapheur.".into()));
     }
-    event(state, request_id, me.id, "annule", None, client, None).await
+    event(state, request_id, me.id, "annule", None, client, None).await?;
+    let r = fetch(state, request_id).await?;
+    trace_request(state, me, client, "signature_cancelled", &r).await;
+    Ok(())
 }
 
 pub async fn cancel(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
@@ -614,6 +629,7 @@ pub async fn cancel(State(state): State<AppState>, me: CurrentUser, client: Clie
         return Err(AppError::Conflict("Un document signé ne peut plus être retiré du parapheur.".into()));
     }
     event(&state, id, me.id, "annule", None, &client, None).await?;
+    trace_request(&state, &me, &client, "signature_cancelled", &r).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -651,6 +667,7 @@ pub async fn refuse(
     }
     event(&state, id, me.id, "refuse", Some(&comment), &client, Some(&r.sha256)).await?;
     let r = fetch(&state, id).await?;
+    trace_request(&state, &me, &client, "signature_refused", &r).await;
     tell_requester(&state, &r, &me.full_name, false).await?;
     Ok(Json(json!({ "request": r })))
 }

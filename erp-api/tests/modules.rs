@@ -96,6 +96,11 @@ async fn projects_tasks_and_permissions(pool: PgPool) {
     assert_eq!(app.call("DELETE", &format!("/api/tasks/{t1}"), None, &dg, IP).await.status, StatusCode::NO_CONTENT);
     let detail = app.call("GET", &format!("/api/projects/{pid}"), None, &dg, IP).await;
     assert_eq!(detail.body["tasks"].as_array().unwrap().len(), 1);
+
+    app.user("cto@ciacems.net", Role::Admin).await;
+    let cto = app.sign_in("cto@ciacems.net", GOOD, IP).await;
+    assert_eq!(app.call("DELETE", &format!("/api/projects/{pid}"), None, &cto, IP).await.status, StatusCode::NO_CONTENT);
+    app.logged("project_deleted", "Portail RH").await;
 }
 
 #[sqlx::test]
@@ -153,6 +158,8 @@ async fn staff_records_and_role_changes(pool: PgPool) {
                       "start_date": "2026-09-01", "end_date": "2027-08-31"});
     let r = app.call("PUT", &format!("/api/staff/{yao_id}"), Some(body), &admin, IP).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{:?}", r.body);
+    app.logged("staff_updated", "Yao Konan").await;
+    app.logged("staff_updated", "rôle : stagiaire → employé").await;
     // A new role closes the person's sessions.
     assert_eq!(app.call("GET", "/api/auth/me", None, &yao, IP).await.status, StatusCode::UNAUTHORIZED);
 

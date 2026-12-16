@@ -483,3 +483,22 @@ async fn personne_desactivee_ne_bloque_pas(pool: PgPool) {
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[sqlx::test]
+async fn actions_tracees(pool: PgPool) {
+    let t = team(pool).await;
+    let id = file_ok(&t.app, &t.a, &[("title", "Contrat SIB"), ("visibility", "prive")]).await;
+    t.app.logged("document_uploaded", "Contrat SIB — Privé").await;
+    let path = format!("/api/documents/{id}");
+    let r = t.app.call("PUT", &path, Some(json!({"title": "Contrat SIB", "visibility": "equipe"})), &t.a, IP).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    t.app.logged("document_updated", "visibilité : Privé → Équipe").await;
+    let r = t.app.call("PUT", &path, Some(json!({"title": "Contrat SIB", "visibility": "equipe", "is_archived": true})), &t.a, IP).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    t.app.logged("document_archived", "Contrat SIB").await;
+    let r = t.app.call("PUT", &path, Some(json!({"title": "Contrat SIB", "visibility": "equipe", "is_archived": false})), &t.a, IP).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    t.app.logged("document_restored", "Contrat SIB").await;
+    assert_eq!(t.app.call("DELETE", &path, None, &t.root, IP).await.status, StatusCode::NO_CONTENT);
+    t.app.logged("document_deleted", "Contrat SIB — piece.pdf").await;
+}

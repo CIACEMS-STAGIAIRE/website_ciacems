@@ -250,6 +250,8 @@ async fn parapheur_sign_refuse_and_new_version(pool: PgPool) {
     let (status, _, b) = app.raw("POST", &format!("/api/signatures/{id2}/version"), Some(&ct), body, &asst).await;
     assert_eq!(status, StatusCode::OK, "{:?}", json_of(&b));
     assert_eq!(json_of(&b)["request"]["version"], 2);
+    app.logged("signature_refused", "Bon de commande").await;
+    app.logged("signature_new_version", "Bon de commande").await;
     assert_eq!(json_of(&b)["request"]["status"], "en_attente");
     let r = app.call("POST", "/api/signatures/sign", Some(json!({"ids": [id2], "password": GOOD})), &dg, IP).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
@@ -270,6 +272,8 @@ async fn parapheur_cancel(pool: PgPool) {
     assert_eq!(json_of(&b)["request"]["title"], "note");
     assert_eq!(app.call("POST", &format!("/api/signatures/{id}/cancel"), None, &dg, IP).await.status, StatusCode::FORBIDDEN);
     assert_eq!(app.call("POST", &format!("/api/signatures/{id}/cancel"), None, &asst, IP).await.status, StatusCode::NO_CONTENT);
+    app.logged("signature_requested", "note").await;
+    app.logged("signature_cancelled", "note").await;
     let r = app.call("POST", "/api/signatures/sign", Some(json!({"ids": [id], "password": GOOD})), &dg, IP).await;
     assert_eq!(r.status, StatusCode::CONFLICT);
 }

@@ -114,6 +114,12 @@ impl App {
             .unwrap()
     }
 
+    /// Asserts a journal line of this kind whose detail contains `needle`.
+    pub async fn logged(&self, kind: &str, needle: &str) {
+        let all = self.events(kind).await;
+        assert!(all.iter().flatten().any(|d| d.contains(needle)), "{kind} sans « {needle} » : {all:?}");
+    }
+
     /// Full sign-in, returns the session cookie header.
     pub async fn sign_in(&self, email: &str, password: &str, ip: &str) -> String {
         let r = self.call("POST", "/api/auth/login", Some(json!({"email": email, "password": password})), "", ip).await;

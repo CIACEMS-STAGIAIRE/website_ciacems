@@ -19,6 +19,8 @@ use super::{is_manager, one_of, opt_text, req_text, require_manager};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
+    security::client::Client,
     state::AppState,
     users::Role,
 };
@@ -191,12 +193,11 @@ pub async fn update(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+pub async fn delete(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     me.require(Role::Admin)?;
-    let r = sqlx::query("DELETE FROM projects WHERE id = $1").bind(id).execute(&state.pool).await?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
+    let name: Option<String> = sqlx::query_scalar("DELETE FROM projects WHERE id = $1 RETURNING name").bind(id).fetch_optional(&state.pool).await?;
+    let name = name.ok_or(AppError::NotFound)?;
+    journal::trace(&state, &me, &client, "project_deleted", name).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
