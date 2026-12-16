@@ -113,6 +113,7 @@ async fn admin_fixe_le_numero_de_depart(pool: PgPool) {
         204
     );
     assert_eq!(o.settings().await["next_number"]["n"], 46);
+    o.app.logged("expense_settings_changed", "prochain numéro : 46").await;
     assert_eq!(
         o.call(
             &o.assistante,
@@ -199,6 +200,9 @@ async fn admin_gere_les_structures(pool: PgPool) {
         )
         .await;
     assert_eq!(s, 201);
+    o.app.logged("expense_settings_changed", "structure ajoutée : Bingerville").await;
+    o.app.logged("expense_settings_changed", "structure modifiée : Bingerville 2").await;
+    o.app.logged("expense_settings_changed", "catégorie ajoutée : Carburant").await;
 }
 
 #[sqlx::test]
@@ -430,6 +434,8 @@ async fn modifier_et_supprimer_un_brouillon(pool: PgPool) {
         .0,
         404
     );
+    o.app.logged("expense_created", "brouillon — Dépenses de fonctionnement mars").await;
+    o.app.logged("expense_deleted", "brouillon — Dépenses de fonctionnement mars").await;
 }
 
 #[sqlx::test]
@@ -514,6 +520,7 @@ async fn piece_jointe_aller_retour(pool: PgPool) {
     assert_eq!(s.as_u16(), 403);
     assert_eq!(o.call(&o.dg, "DELETE", &format!("/api/depenses/{d}/pieces/{pid}"), None).await.0, 403);
     assert_eq!(o.call(&o.assistante, "DELETE", &format!("/api/depenses/{d}/pieces/{pid}"), None).await.0, 204);
+    o.app.logged("expense_attachment_deleted", "facture CIE é.pdf").await;
     let (s, _, _) = o.app.raw("GET", &format!("/api/depenses/{d}/pieces/{pid}"), None, vec![], &o.dg).await;
     assert_eq!(s.as_u16(), 404);
 }
@@ -683,6 +690,8 @@ async fn envoi_numerote_et_signe(pool: PgPool) {
     assert_eq!(o.call(&o.assistante, "PUT", &format!("/api/depenses/{d}"), Some(body)).await.0, 409);
     assert_eq!(o.call(&o.assistante, "DELETE", &format!("/api/depenses/{d}"), None).await.0, 409);
     assert_eq!(o.send(&d).await.0, 409);
+    o.app.logged("expense_sent", "2027/03/001/CIACEMS/MK — Dépenses de fonctionnement mars — ").await;
+    o.app.logged("expense_sent", " FCFA").await;
 }
 
 #[sqlx::test]
@@ -792,6 +801,7 @@ async fn refus_correction_renvoi(pool: PgPool) {
     assert_eq!(r["request"]["title"], format!("Ordre de dépense {} — Charges corrigées", number.as_str().unwrap()));
     assert_eq!(r["request"]["urgent"], true);
     assert_eq!(o.call(&o.assistante, "POST", &format!("/api/depenses/{d}/renvoyer"), Some(json!({}))).await.0, 409);
+    o.app.logged("expense_resent", "Charges corrigées — 155 000 FCFA").await;
 }
 
 #[sqlx::test]
@@ -809,6 +819,8 @@ async fn annuler_au_parapheur(pool: PgPool) {
     let (_, r) = o.call(&o.dg, "GET", &format!("/api/signatures/{rid}"), None).await;
     assert_eq!(r["request"]["status"], "annule");
     assert_eq!(o.cancel(&d, "encore").await.0, 409);
+    o.app.logged("expense_cancelled", "2027/03/001/CIACEMS/MK").await;
+    o.app.logged("expense_cancelled", "motif : Dépense reportée").await;
 }
 
 #[sqlx::test]

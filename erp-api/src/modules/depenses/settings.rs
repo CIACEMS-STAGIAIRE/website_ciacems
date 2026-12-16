@@ -15,7 +15,9 @@ use super::ROLES_SETTINGS;
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
     modules::{leaves, req_text, require_roles},
+    security::client::Client,
     state::AppState,
     users::Role,
 };
@@ -35,6 +37,14 @@ pub enum List {
 }
 
 impl List {
+    /// The word the journal uses.
+    fn noun(self) -> &'static str {
+        match self {
+            List::Structures => "structure",
+            List::Categories => "catégorie",
+        }
+    }
+
     fn select(self) -> &'static str {
         match self {
             List::Structures => {
@@ -125,6 +135,7 @@ fn unique(list: List) -> impl Fn(sqlx::Error) -> AppError {
 async fn add(
     state: AppState,
     me: CurrentUser,
+    client: Client,
     list: List,
     body: NewChoice,
 ) -> AppResult<(StatusCode, Json<Value>)> {
@@ -137,6 +148,7 @@ async fn add(
         .execute(&state.pool)
         .await
         .map_err(unique(list))?;
+    journal::trace(&state, &me, &client, "expense_settings_changed", format!("{} ajoutée : {name}", list.noun())).await;
     Ok((
         StatusCode::CREATED,
         Json(json!({ list.key(): { "id": id, "name": name, "active": true } })),
@@ -146,6 +158,7 @@ async fn add(
 async fn edit(
     state: AppState,
     me: CurrentUser,
+    client: Client,
     list: List,
     id: Uuid,
     body: ChoiceInput,
@@ -162,38 +175,44 @@ async fn edit(
     if done.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    let state_word = if body.active { "" } else { " (désactivée)" };
+    journal::trace(&state, &me, &client, "expense_settings_changed", format!("{} modifiée : {name}{state_word}", list.noun())).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn add_structure(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Json(b): Json<NewChoice>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    add(state, me, List::Structures, b).await
+    add(state, me, client, List::Structures, b).await
 }
 pub async fn edit_structure(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Path(id): Path<Uuid>,
     Json(b): Json<ChoiceInput>,
 ) -> AppResult<StatusCode> {
-    edit(state, me, List::Structures, id, b).await
+    edit(state, me, client, List::Structures, id, b).await
 }
 pub async fn add_category(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Json(b): Json<NewChoice>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    add(state, me, List::Categories, b).await
+    add(state, me, client, List::Categories, b).await
 }
 pub async fn edit_category(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Path(id): Path<Uuid>,
     Json(b): Json<ChoiceInput>,
 ) -> AppResult<StatusCode> {
-    edit(state, me, List::Categories, id, b).await
+    edit(state, me, client, List::Categories, id, b).await
 }
 
 #[derive(Deserialize)]
@@ -205,6 +224,7 @@ pub struct NextNumber {
 pub async fn set_next_number(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Json(b): Json<NextNumber>,
 ) -> AppResult<StatusCode> {
     me.require(Role::Admin)?;
@@ -242,5 +262,6 @@ pub async fn set_next_number(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    journal::trace(&state, &me, &client, "expense_settings_changed", format!("prochain numéro : {}", b.next)).await;
     Ok(StatusCode::NO_CONTENT)
 }

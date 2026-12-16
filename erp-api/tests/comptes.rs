@@ -72,8 +72,9 @@ async fn email_modifiable(pool: PgPool) {
     assert_eq!(s, 204, "{b}");
     assert_eq!(d.email_of(d.employe_id).await, "nouveau@ciacems.net");
     assert_eq!(d.call(&d.employe, "GET", "/api/auth/me", None).await.0, 401);
+    // Written in the administrator's name; the account concerned is in the detail.
     let detail: String = sqlx::query_scalar("SELECT detail FROM auth_events WHERE kind = 'email_changed' AND user_id = $1")
-        .bind(d.employe_id)
+        .bind(d.admin_id)
         .fetch_one(&d.app.state.pool)
         .await
         .unwrap();
@@ -150,10 +151,10 @@ async fn suppression_compte_sans_trace(pool: PgPool) {
     assert!(!vault.exists());
     assert!(!note.exists());
     let (user_id, detail): (Option<uuid::Uuid>, Option<String>) =
-        sqlx::query_as("SELECT user_id, detail FROM auth_events WHERE kind = 'user_deleted' AND email = 'aya@ciacems.net'")
+        sqlx::query_as("SELECT user_id, detail FROM auth_events WHERE kind = 'user_deleted'")
             .fetch_one(db).await.unwrap();
-    assert_eq!(user_id, None);
-    assert!(detail.unwrap().contains("cto@ciacems.net"));
+    assert_eq!(user_id, Some(d.admin_id), "the administrator who deleted it");
+    assert!(detail.unwrap().contains("aya@ciacems.net"));
     assert_eq!(d.call(&d.employe, "GET", "/api/auth/me", None).await.0, 401);
 }
 

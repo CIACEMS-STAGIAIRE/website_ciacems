@@ -8,7 +8,9 @@ use super::ROLES;
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
     modules::{opt_text, req_text, require_manager, require_roles},
+    security::client::Client,
     state::AppState,
 };
 
@@ -51,7 +53,7 @@ pub async fn get(State(state): State<AppState>, me: CurrentUser) -> AppResult<Js
     Ok(Json(load(&state).await?))
 }
 
-pub async fn update(State(state): State<AppState>, me: CurrentUser, Json(s): Json<Settings>) -> AppResult<StatusCode> {
+pub async fn update(State(state): State<AppState>, me: CurrentUser, client: Client, Json(s): Json<Settings>) -> AppResult<StatusCode> {
     require_manager(&me)?;
     if !(0..=365).contains(&s.payment_days) || !(1..=365).contains(&s.quote_validity_days) {
         return Err(AppError::BadRequest("Délais : de 0 à 365 jours.".into()));
@@ -85,5 +87,6 @@ pub async fn update(State(state): State<AppState>, me: CurrentUser, Json(s): Jso
     .bind(opt_text(s.signatory_title, 120, "La fonction du signataire")?)
     .execute(&state.pool)
     .await?;
+    journal::trace(&state, &me, &client, "billing_settings_changed", "Paramètres de facturation").await;
     Ok(StatusCode::NO_CONTENT)
 }

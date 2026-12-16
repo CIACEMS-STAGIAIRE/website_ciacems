@@ -16,6 +16,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
       role === 'admin'
         ? [
             { label: 'Comptes', icon: 'key', to: '/comptes' },
+            { label: 'Journal', icon: 'note', to: '/journal' },
             { label: 'Paramètres des dépenses', icon: 'invoice', to: '/depenses/parametres' },
           ]
         : []

@@ -249,6 +249,7 @@ async fn one_decision_closes(pool: PgPool) {
     assert_eq!(r.body["request"]["decided_by"], user_id(&pool, "dg@ciacems.net").await.as_str());
     let actions: Vec<_> = r.body["events"].as_array().unwrap().iter().map(|e| e["action"].as_str().unwrap().to_owned()).collect();
     assert_eq!(actions, ["demande", "acceptee"]);
+    app.logged("leave_accepted", "Permission exceptionnelle le 1er mars 2027").await;
 }
 
 #[sqlx::test]
@@ -282,6 +283,7 @@ async fn refuse_requires_comment(pool: PgPool) {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     let r = app.call("POST", &format!("/api/leaves/{id}/refuse"), Some(json!({"comment": "Période chargée"})), &t.dg, IP).await;
     assert_eq!(r.status, StatusCode::OK);
+    app.logged("leave_refused", "le 1er mars 2027 ; motif : Période chargée").await;
 }
 
 #[sqlx::test]
@@ -337,6 +339,7 @@ async fn cancel_rules(pool: PgPool) {
     let dg0 = app.emails_to("dg@ciacems.net");
     assert_eq!(app.call("POST", &format!("/api/leaves/{future}/cancel"), None, &t.awa, IP).await.status, StatusCode::OK);
     assert_eq!(app.emails_to("dg@ciacems.net"), dg0 + 1);
+    app.logged("leave_cancelled", "le 5 avril 2027").await;
     // Only the requester cancels.
     let other = ask(&app, &t.awa, leave("permission", "2027-04-12", "2027-04-12")).await;
     assert_eq!(app.call("POST", &format!("/api/leaves/{other}/cancel"), None, &t.dg, IP).await.status, StatusCode::FORBIDDEN);
@@ -432,6 +435,7 @@ async fn adjustment_rules(pool: PgPool) {
     let list = app.call("GET", &format!("/api/leaves/adjustments?user_id={awa}"), None, &t.dt, IP).await;
     assert_eq!(list.body["adjustments"].as_array().unwrap().len(), 1);
     assert_eq!(list.body["adjustments"][0]["days"], -1.5);
+    app.logged("leave_balance_adjusted", "-1,5 jour — Solde au 1er janvier 2027").await;
     let hidden = app.call("GET", &format!("/api/leaves/adjustments?user_id={awa}"), None, &t.assistante, IP).await;
     assert_eq!(hidden.status, StatusCode::FORBIDDEN);
 }
@@ -471,6 +475,8 @@ async fn holidays_admin_only(pool: PgPool) {
     assert_eq!(app.call("DELETE", "/api/holidays/2027-03-03", None, &t.dt, IP).await.status, StatusCode::NO_CONTENT);
     let list = app.call("GET", "/api/holidays?year=2027", None, &t.awa, IP).await;
     assert_eq!(list.body["holidays"].as_array().unwrap().len(), 10);
+    app.logged("holiday_added", "2027-03-03 — Aïd el-Fitr").await;
+    app.logged("holiday_removed", "2027-03-03 — Aïd el-Fitr").await;
 }
 
 #[sqlx::test]

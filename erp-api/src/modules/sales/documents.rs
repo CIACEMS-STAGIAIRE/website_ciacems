@@ -16,13 +16,42 @@ use super::{ROLES, money, settings};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
     modules::{leaves::today, one_of, opt_text, req_text, require_roles},
+    security::client::Client,
     state::AppState,
     users::Role,
 };
 
 const MAX_LINES: usize = 200;
 const METHODS: &[&str] = &["virement", "cheque", "especes", "mobile_money", "autre"];
+
+/// « N° (or brouillon) — client — total TTC » for the journal.
+async fn describe(state: &AppState, id: Uuid) -> AppResult<String> {
+    let (number, client, ttc): (Option<String>, Option<String>, i64) = sqlx::query_as(
+        "SELECT d.number, c.name, d.total_ttc FROM sales_documents d LEFT JOIN clients c ON c.id = d.client_id WHERE d.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    Ok(format!("{} — {} — {}", number.as_deref().unwrap_or("brouillon"), client.unwrap_or_default(), journal::fcfa(ttc)))
+}
+
+async fn trace_sale(state: &AppState, me: &CurrentUser, client: &Client, kind: &str, id: Uuid, extra: &str) -> AppResult<()> {
+    let detail = format!("{}{extra}", describe(state, id).await?);
+    journal::trace(state, me, client, kind, detail).await;
+    Ok(())
+}
+
+fn status_label(s: &str) -> &str {
+    match s {
+        "emis" => "émis",
+        "accepte" => "accepté",
+        "refuse" => "refusé",
+        other => other,
+    }
+}
 
 fn rfc(t: OffsetDateTime) -> String {
     t.format(&time::format_description::well_known::Rfc3339).unwrap_or_default()
@@ -490,8 +519,9 @@ pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
     Ok(Json(json!({ "id": id, "total_ttc": t.ttc })))
 }
 
-pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+pub async fn delete(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     require_roles(&me, ROLES)?;
+    let before = describe(&state, id).await?;
     let mut tx = state.pool.begin().await?;
     let (_, status, _, _) = lock(&mut tx, id).await?;
     if status != "brouillon" {
@@ -499,6 +529,7 @@ pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
     }
     sqlx::query("DELETE FROM sales_documents WHERE id = $1").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
+    journal::trace(&state, &me, &client, "sale_deleted", before).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -510,7 +541,7 @@ fn may_issue(me: &CurrentUser, kind: &str) -> bool {
     }
 }
 
-pub async fn issue(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+pub async fn issue(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
     require_roles(&me, ROLES)?;
     let company = settings::load(&state).await?;
     let mut tx = state.pool.begin().await?;
@@ -564,7 +595,7 @@ pub async fn issue(State(state): State<AppState>, me: CurrentUser, Path(id): Pat
     .fetch_one(&mut *tx)
     .await?;
     let number = format!("{prefix}-{year}-{n:04}");
-    let client = live_client(&state, client_id).await?;
+    let customer = live_client(&state, client_id).await?;
     sqlx::query(
         "UPDATE sales_documents SET status = 'emis', number = $2, issue_date = $3, due_date = $4, client_snapshot = $5,
                 company_snapshot = $6, issued_by = $7, issued_at = now(), updated_at = now()
@@ -574,13 +605,14 @@ pub async fn issue(State(state): State<AppState>, me: CurrentUser, Path(id): Pat
     .bind(&number)
     .bind(issue_date)
     .bind(due_date)
-    .bind(serde_json::to_string(&client).map_err(anyhow::Error::from)?)
+    .bind(serde_json::to_string(&customer).map_err(anyhow::Error::from)?)
     .bind(serde_json::to_string(&company).map_err(anyhow::Error::from)?)
     .bind(me.id)
     .execute(&mut *tx)
     .await?;
     event(&mut tx, id, me.id, "emise", Some(number.clone())).await?;
     tx.commit().await?;
+    trace_sale(&state, &me, &client, "sale_issued", id, "").await?;
     Ok(Json(json!({ "number": number })))
 }
 
@@ -590,7 +622,13 @@ pub struct StatusBody {
 }
 
 /// Quotes: accepted, refused, or back to « sent ».
-pub async fn set_status(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, Json(b): Json<StatusBody>) -> AppResult<Json<Value>> {
+pub async fn set_status(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    Path(id): Path<Uuid>,
+    Json(b): Json<StatusBody>,
+) -> AppResult<Json<Value>> {
     require_roles(&me, ROLES)?;
     let status = one_of(&b.status, &["emis", "accepte", "refuse"], "Statut")?;
     let mut tx = state.pool.begin().await?;
@@ -601,6 +639,8 @@ pub async fn set_status(State(state): State<AppState>, me: CurrentUser, Path(id)
     sqlx::query("UPDATE sales_documents SET status = $2, updated_at = now() WHERE id = $1").bind(id).bind(&status).execute(&mut *tx).await?;
     event(&mut tx, id, me.id, &format!("statut_{status}"), None).await?;
     tx.commit().await?;
+    let extra = format!(" ; statut : {} → {}", status_label(&current), status_label(&status));
+    trace_sale(&state, &me, &client, "sale_status_changed", id, &extra).await?;
     Ok(Json(json!({ "status": status })))
 }
 
@@ -641,7 +681,7 @@ async fn derive(state: &AppState, me: &CurrentUser, source: Uuid, kind: &str, su
     Ok(id)
 }
 
-pub async fn to_invoice(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<(StatusCode, Json<Value>)> {
+pub async fn to_invoice(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<(StatusCode, Json<Value>)> {
     require_roles(&me, ROLES)?;
     let mut tx = state.pool.begin().await?;
     let (kind, status, _, _) = lock(&mut tx, id).await?;
@@ -652,10 +692,11 @@ pub async fn to_invoice(State(state): State<AppState>, me: CurrentUser, Path(id)
     event(&mut tx, id, me.id, "facturee", None).await?;
     tx.commit().await?;
     let new = derive(&state, &me, id, "facture", None).await?;
+    trace_sale(&state, &me, &client, "sale_invoiced", id, " → nouvelle facture (brouillon)").await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": new }))))
 }
 
-pub async fn credit_note(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<(StatusCode, Json<Value>)> {
+pub async fn credit_note(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<(StatusCode, Json<Value>)> {
     require_roles(&me, ROLES)?;
     let (kind, status, number): (String, String, Option<String>) =
         sqlx::query_as("SELECT kind, status, number FROM sales_documents WHERE id = $1").bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
@@ -663,6 +704,7 @@ pub async fn credit_note(State(state): State<AppState>, me: CurrentUser, Path(id
         return Err(AppError::Conflict("Un avoir se fait sur une facture émise.".into()));
     }
     let new = derive(&state, &me, id, "avoir", Some(format!("Avoir sur la facture {}", number.unwrap_or_default()))).await?;
+    trace_sale(&state, &me, &client, "sale_credit_note", id, " → avoir (brouillon)").await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": new }))))
 }
 
@@ -676,7 +718,13 @@ pub struct PaymentBody {
     pub note: Option<String>,
 }
 
-pub async fn add_payment(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, Json(b): Json<PaymentBody>) -> AppResult<(StatusCode, Json<Value>)> {
+pub async fn add_payment(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PaymentBody>,
+) -> AppResult<(StatusCode, Json<Value>)> {
     require_roles(&me, ROLES)?;
     let method = one_of(&b.method, METHODS, "Mode de paiement")?;
     let note = opt_text(b.note, 300, "La note")?;
@@ -706,10 +754,11 @@ pub async fn add_payment(State(state): State<AppState>, me: CurrentUser, Path(id
         .await?;
     event(&mut tx, id, me.id, "paiement", Some(format!("{} FCFA ({method})", money::group(b.amount).replace('\u{202f}', " ")))).await?;
     tx.commit().await?;
+    trace_sale(&state, &me, &client, "payment_added", id, &format!(" ; paiement : {} ({method})", journal::fcfa(b.amount))).await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": pid }))))
 }
 
-pub async fn delete_payment(State(state): State<AppState>, me: CurrentUser, Path((id, pid)): Path<(Uuid, Uuid)>) -> AppResult<StatusCode> {
+pub async fn delete_payment(State(state): State<AppState>, me: CurrentUser, client: Client, Path((id, pid)): Path<(Uuid, Uuid)>) -> AppResult<StatusCode> {
     require_roles(&me, ROLES)?;
     let mut tx = state.pool.begin().await?;
     lock(&mut tx, id).await?;
@@ -721,6 +770,7 @@ pub async fn delete_payment(State(state): State<AppState>, me: CurrentUser, Path
         .ok_or(AppError::NotFound)?;
     event(&mut tx, id, me.id, "paiement_supprime", Some(format!("{} FCFA", money::group(amount).replace('\u{202f}', " ")))).await?;
     tx.commit().await?;
+    trace_sale(&state, &me, &client, "payment_deleted", id, &format!(" ; paiement retiré : {}", journal::fcfa(amount))).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -730,7 +780,7 @@ pub struct FneBody {
 }
 
 /// The FNE certification is done outside the ERP for now: its reference is typed here.
-pub async fn set_fne(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, Json(b): Json<FneBody>) -> AppResult<StatusCode> {
+pub async fn set_fne(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>, Json(b): Json<FneBody>) -> AppResult<StatusCode> {
     require_roles(&me, ROLES)?;
     let reference = opt_text(b.reference, 100, "La référence FNE")?;
     let mut tx = state.pool.begin().await?;
@@ -743,8 +793,13 @@ pub async fn set_fne(State(state): State<AppState>, me: CurrentUser, Path(id): P
         .bind(&reference)
         .execute(&mut *tx)
         .await?;
+    let extra = match &reference {
+        Some(r) => format!(" ; FNE : {r}"),
+        None => " ; FNE retirée".to_owned(),
+    };
     event(&mut tx, id, me.id, if reference.is_some() { "fne" } else { "fne_retiree" }, reference).await?;
     tx.commit().await?;
+    trace_sale(&state, &me, &client, "sale_fne_set", id, &extra).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -213,6 +213,12 @@ async fn a_validated_document_goes_to_the_parapheur(pool: PgPool) {
     assert_eq!(b["request"]["urgent"], true);
     let (_, b) = o.call(&o.assistante, "GET", &format!("/api/letters/{id}"), None).await;
     assert_eq!(b["letter"]["signature_status"], "en_attente");
+    o.app.logged("letter_validated", "001/2027/CIACEMS/DG/ATT").await;
+    o.app.logged("letter_to_parapheur", "001/2027/CIACEMS/DG/ATT").await;
+    let draft = o.draft(work_certificate(o.aya)).await;
+    let did = draft["id"].as_str().unwrap();
+    assert_eq!(o.call(&o.assistante, "DELETE", &format!("/api/letters/{did}"), None).await.0, 204);
+    o.app.logged("letter_deleted", "Attestation de travail").await;
     assert!(b["letter"]["signature_request_id"].is_string());
     // Only once.
     assert_eq!(o.call(&o.assistante, "POST", &format!("/api/letters/{id}/parapheur"), Some(json!({}))).await.0, 409);

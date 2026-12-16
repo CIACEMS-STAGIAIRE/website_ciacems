@@ -13,12 +13,13 @@ use uuid::Uuid;
 
 use super::{one_of, opt_text, req_text, require_manager, require_roles};
 use crate::{
+    journal,
     auth::{CurrentUser, handlers::issue_password_token, session},
     error::{AppError, AppResult},
     mail::templates,
     security::client::Client,
     state::AppState,
-    users::{self, Role, audit, looks_like_email, normalize_email},
+    users::{self, Role, looks_like_email, normalize_email},
 };
 
 const CONTRACTS: &[&str] = &["cdi", "cdd", "stage", "consultant"];
@@ -109,8 +110,15 @@ pub async fn update(
         Some(c) => Some(one_of(c, CONTRACTS, "Contrat")?),
         None => None,
     };
-    let previous: Option<(String,)> = sqlx::query_as("SELECT role FROM users WHERE id = $1").bind(id).fetch_optional(&state.pool).await?;
-    let (previous_role,) = previous.ok_or(AppError::NotFound)?;
+    type Before = (String, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<Date>, Option<Date>, Option<String>);
+    let before: Option<Before> = sqlx::query_as(
+        "SELECT role, full_name, job_title, department, phone, contract, start_date, end_date, initials FROM users WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (previous_role, old_name, old_job, old_dept, old_phone, old_contract, old_start, old_end, old_initials) =
+        before.ok_or(AppError::NotFound)?;
     // Every field is checked before anything changes: a refused form changes nothing.
     let full_name = req_text(i.full_name, 120, "Le nom complet")?;
     let job_title = opt_text(i.job_title, 120, "La fonction")?;
@@ -120,28 +128,65 @@ pub async fn update(
     if let Some(email) = i.email.as_deref() {
         change_email(&state, &me, &client, id, email).await?;
     }
+    let mut changed: Vec<&str> = Vec::new();
+    for (label, differs) in [
+        ("nom", old_name != full_name),
+        ("fonction", old_job != job_title),
+        ("service", old_dept != department),
+        ("téléphone", old_phone != phone),
+        ("contrat", old_contract != contract),
+        ("date d'entrée", old_start != i.start_date),
+        ("date de fin", old_end != i.end_date),
+        ("initiales", old_initials != initials),
+    ] {
+        if differs {
+            changed.push(label);
+        }
+    }
+    let mut detail = full_name.clone();
+    if !changed.is_empty() {
+        detail.push_str(&format!(" — champs modifiés : {}", changed.join(", ")));
+    }
+    if previous_role != i.role.as_str() {
+        let old = Role::parse(&previous_role).map(role_label).unwrap_or("?");
+        detail.push_str(&format!(" ; rôle : {} → {}", old, role_label(i.role)));
+    }
     sqlx::query(
         "UPDATE users SET full_name = $2, role = $3, job_title = $4, department = $5, phone = $6, contract = $7,
                 start_date = $8, end_date = $9, initials = $10, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
-    .bind(full_name)
+    .bind(&full_name)
     .bind(i.role.as_str())
-    .bind(job_title)
-    .bind(department)
-    .bind(phone)
-    .bind(contract)
+    .bind(&job_title)
+    .bind(&department)
+    .bind(&phone)
+    .bind(&contract)
     .bind(i.start_date)
     .bind(i.end_date)
-    .bind(initials)
+    .bind(&initials)
     .execute(&state.pool)
     .await?;
     // A role change takes effect at once: open sessions are closed.
     if previous_role != i.role.as_str() {
         session::revoke_all(&state, id, None).await?;
     }
+    if !changed.is_empty() || previous_role != i.role.as_str() {
+        journal::trace(&state, &me, &client, "staff_updated", detail).await;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The role as people read it.
+pub(crate) fn role_label(r: Role) -> &'static str {
+    match r {
+        Role::Admin => "administrateur",
+        Role::Direction => "direction",
+        Role::Assistante => "assistante",
+        Role::Employe => "employé",
+        Role::Stagiaire => "stagiaire",
+    }
 }
 
 /// A new address: the old sign-in links and sessions stop working. Someone who never chose
@@ -164,8 +209,7 @@ async fn change_email(state: &AppState, me: &CurrentUser, client: &Client, id: U
     };
     sqlx::query("UPDATE password_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL").bind(id).execute(&state.pool).await?;
     session::revoke_all(state, id, None).await?;
-    let detail = format!("{} → {} par {}", user.email, email, me.email);
-    audit(&state.pool, Some(id), Some(&email), "email_changed", client, Some(&detail)).await?;
+    journal::trace(state, me, client, "email_changed", format!("{} — {} → {email}", user.full_name, user.email)).await;
     if user.password_hash.is_none() && user.is_active {
         let link = issue_password_token(state, id, "invite").await?;
         state.mailer.send(templates::invitation(&email, &user.full_name, &link, state.config.invite_ttl.as_secs() / 3600));

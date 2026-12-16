@@ -24,6 +24,8 @@ use uuid::Uuid;
 use super::{one_of, opt_text, req_text};
 use crate::{
     auth::CurrentUser,
+    journal,
+    security::client::Client,
     error::{AppError, AppResult},
     state::AppState,
     users::Role,
@@ -35,6 +37,16 @@ pub const CATEGORIES: &[&str] =
 pub(crate) const VISIBILITIES: &[&str] = &["equipe", "direction"];
 /// Choices for a document: the author alone, chosen people, direction and assistant, whole team.
 const DOC_VISIBILITIES: &[&str] = &["prive", "personnes", "direction", "equipe"];
+/// The visibility as the journal names it.
+fn visibility_label(v: &str) -> &'static str {
+    match v {
+        "prive" => "Privé",
+        "personnes" => "Personnes choisies",
+        "direction" => "Direction",
+        _ => "Équipe",
+    }
+}
+
 /// Most people a document can be shared with.
 const MAX_SHARES: usize = 50;
 
@@ -322,11 +334,16 @@ fn bad(msg: &str) -> AppError {
 }
 
 /// Multipart upload, open to every account: one `file` part plus the metadata fields.
-pub async fn upload(State(state): State<AppState>, me: CurrentUser, mut form: Multipart) -> AppResult<(StatusCode, Json<Value>)> {
+pub async fn upload(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    mut form: Multipart,
+) -> AppResult<(StatusCode, Json<Value>)> {
     let id = Uuid::new_v4();
     tokio::fs::create_dir_all(&state.config.documents_dir).await.map_err(|e| AppError::Internal(e.into()))?;
     let tmp = state.config.documents_dir.join(format!(".{id}.part"));
-    let result = receive(&state, &me, id, &tmp, &mut form).await;
+    let result = receive(&state, &me, &client, id, &tmp, &mut form).await;
     if result.is_err() {
         let _ = tokio::fs::remove_file(&tmp).await;
     }
@@ -336,6 +353,7 @@ pub async fn upload(State(state): State<AppState>, me: CurrentUser, mut form: Mu
 async fn receive(
     state: &AppState,
     me: &CurrentUser,
+    client: &Client,
     id: Uuid,
     tmp: &std::path::Path,
     form: &mut Multipart,
@@ -418,6 +436,7 @@ async fn receive(
         let _ = tokio::fs::remove_file(path_of(state, id)).await;
         return Err(e);
     }
+    journal::trace(state, me, client, "document_uploaded", format!("{} — {}", m.title, visibility_label(&m.visibility))).await;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }
 
@@ -573,7 +592,13 @@ pub(crate) fn tokio_util_stream(f: tokio::fs::File) -> impl futures_util::Stream
 
 /// Edits the description and visibility, or archives / restores a document. The author always
 /// may; the admin, DG and assistant may on « equipe » and « direction » documents.
-pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, Json(m): Json<Meta>) -> AppResult<StatusCode> {
+pub async fn update(
+    State(state): State<AppState>,
+    me: CurrentUser,
+    client: Client,
+    Path(id): Path<Uuid>,
+    Json(m): Json<Meta>,
+) -> AppResult<StatusCode> {
     let d = visible(&state, &me, id).await?;
     if !d.can_edit {
         return Err(AppError::Forbidden);
@@ -606,13 +631,22 @@ pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
     }
     replace_shares(&mut tx, id, &c.shared_with).await?;
     tx.commit().await?;
+    let (kind, mut detail) = match archived {
+        Some(true) if !d.is_archived => ("document_archived", c.title.clone()),
+        Some(false) if d.is_archived => ("document_restored", c.title.clone()),
+        _ => ("document_updated", c.title.clone()),
+    };
+    if c.visibility != d.visibility {
+        detail.push_str(&format!(" ; visibilité : {} → {}", visibility_label(&d.visibility), visibility_label(&c.visibility)));
+    }
+    journal::trace(&state, &me, &client, kind, detail).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Permanent deletion, administrator only (others archive), and only of a document they see.
-pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+pub async fn delete(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     me.require(Role::Admin)?;
-    visible(&state, &me, id).await?;
+    let d = visible(&state, &me, id).await?;
     let r = sqlx::query("DELETE FROM documents WHERE id = $1").bind(id).execute(&state.pool).await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
@@ -620,6 +654,7 @@ pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
     if let Err(e) = tokio::fs::remove_file(path_of(&state, id)).await {
         tracing::warn!(%id, error = %e, "document file not removed");
     }
+    journal::trace(&state, &me, &client, "document_deleted", format!("{} — {}", d.title, d.file_name)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

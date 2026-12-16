@@ -22,6 +22,7 @@ use super::{leaves, require_roles, sales::settings, signatures};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
     security::client::Client,
     state::AppState,
     users::Role,
@@ -178,18 +179,19 @@ pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
     Ok(Json(json!({ "letter": out(&fetch(&state, id).await?) })))
 }
 
-pub async fn delete(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+pub async fn delete(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     require_roles(&me, ROLES)?;
-    fetch(&state, id).await?;
+    let current = fetch(&state, id).await?;
     let done = sqlx::query("DELETE FROM letters WHERE id = $1 AND status = 'brouillon'").bind(id).execute(&state.pool).await?;
     if done.rows_affected() == 0 {
         return Err(frozen());
     }
+    journal::trace(&state, &me, &client, "letter_deleted", format!("brouillon — {}", current.title)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// The document gets its number in the outgoing register and the company as printed today.
-pub async fn validate(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+pub async fn validate(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
     require_roles(&me, ROLES)?;
     let current = fetch(&state, id).await?;
     if current.status != "brouillon" {
@@ -224,6 +226,7 @@ pub async fn validate(State(state): State<AppState>, me: CurrentUser, Path(id): 
         return Err(frozen());
     }
     tx.commit().await?;
+    journal::trace(&state, &me, &client, "letter_validated", format!("{number} — {}", current.title)).await;
     Ok(Json(json!({ "letter": out(&fetch(&state, id).await?) })))
 }
 
@@ -309,5 +312,6 @@ pub async fn to_parapheur(
     )
     .await?;
     sqlx::query("UPDATE letters SET signature_request_id = $2, updated_at = now() WHERE id = $1").bind(id).bind(request.id).execute(&state.pool).await?;
+    journal::trace(&state, &me, &client, "letter_to_parapheur", format!("{number} — {}", r.title)).await;
     Ok((StatusCode::CREATED, Json(json!({ "request": request }))))
 }

@@ -64,6 +64,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'parapheur', component: () => import('./views/modules/ParapheurPage.vue'), meta: { roles: ['admin', 'direction', 'assistante'], title: 'Parapheur' } },
       { path: 'coffre', component: () => import('./views/modules/VaultPage.vue'), meta: { roles: ['admin', 'direction'], title: 'Coffre-fort' } },
       { path: 'comptes', component: () => import('./views/app/AdminUsers.vue'), meta: { roles: ['admin'], title: 'Comptes' } },
+      { path: 'journal', component: () => import('./views/app/JournalPage.vue'), meta: { roles: ['admin'], title: 'Journal' } },
       { path: 'mon-compte', component: () => import('./views/app/MyAccount.vue'), meta: { title: 'Mon compte' } },
     ],
   },
