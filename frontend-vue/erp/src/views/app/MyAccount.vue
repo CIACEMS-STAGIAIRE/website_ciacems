@@ -5,6 +5,7 @@ import { rememberPassword } from '../../credentials'
 import { currentUser } from '../../session'
 import PasswordRules from '../PasswordRules.vue'
 import SecurityCard from '../../components/SecurityCard.vue'
+import SessionsCard from '../../components/SessionsCard.vue'
 import './workspace.css'
 
 const current = ref('')
@@ -40,6 +41,7 @@ async function submit() {
       <p>{{ currentUser!.email }} · {{ roleLabels[currentUser!.role] }}</p>
     </header>
     <div class="ws-layout">
+    <div>
     <form class="card form rise d2" novalidate @submit.prevent="submit">
       <h2>Changer de mot de passe</h2>
       <p class="hint">Vos autres sessions (téléphone, autre ordinateur) seront fermées. Un email de confirmation vous sera envoyé.</p>
@@ -65,6 +67,8 @@ async function submit() {
         {{ busy ? 'Enregistrement…' : 'Changer le mot de passe' }}
       </button>
     </form>
+    <SessionsCard />
+    </div>
     <aside class="ws-aside"><SecurityCard /></aside>
     </div>
   </section>
