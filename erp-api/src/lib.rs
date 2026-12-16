@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod geo;
+pub mod backup;
 pub mod journal;
 pub mod mail;
 pub mod modules;
