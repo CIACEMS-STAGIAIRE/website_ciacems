@@ -22,8 +22,6 @@ const routes: RouteRecordRaw[] = [
       { path: 'connexion', component: () => import('./views/auth/SignIn.vue'), meta: { public: true, title: 'Connexion' } },
       { path: 'mot-de-passe-oublie', component: () => import('./views/auth/ForgotPassword.vue'), meta: { public: true, title: 'Mot de passe oublié' } },
       { path: 'bienvenue', component: () => import('./views/auth/SetPassword.vue'), props: { mode: 'invite' }, meta: { public: true, title: 'Bienvenue' } },
-      { path: 'confidentialite', component: () => import('./views/auth/LegalPage.vue'), props: { kind: 'confidentialite' }, meta: { public: true, title: 'Règles de confidentialité' } },
-      { path: 'conditions', component: () => import('./views/auth/LegalPage.vue'), props: { kind: 'conditions' }, meta: { public: true, title: "Conditions d'utilisation" } },
       { path: 'reinitialiser', component: () => import('./views/auth/SetPassword.vue'), props: { mode: 'reset' }, meta: { public: true, title: 'Nouveau mot de passe' } },
     ],
   },
