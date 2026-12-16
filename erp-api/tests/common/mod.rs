@@ -105,6 +105,15 @@ impl App {
         id
     }
 
+    /// Details of the journal lines of this kind, oldest first.
+    pub async fn events(&self, kind: &str) -> Vec<Option<String>> {
+        sqlx::query_scalar("SELECT detail FROM auth_events WHERE kind = $1 ORDER BY id")
+            .bind(kind)
+            .fetch_all(&self.state.pool)
+            .await
+            .unwrap()
+    }
+
     /// Full sign-in, returns the session cookie header.
     pub async fn sign_in(&self, email: &str, password: &str, ip: &str) -> String {
         let r = self.call("POST", "/api/auth/login", Some(json!({"email": email, "password": password})), "", ip).await;

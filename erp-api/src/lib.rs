@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod geo;
+pub mod journal;
 pub mod mail;
 pub mod modules;
 pub mod pdfdoc;
@@ -37,6 +38,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/auth/code/resend", post(h::resend_code))
         .route("/auth/logout", post(h::logout))
         .route("/auth/me", get(h::me))
+        .route("/auth/sessions", get(auth::my_sessions::list))
+        .route("/auth/sessions/close-others", post(auth::my_sessions::close_others))
+        .route("/auth/sessions/{id}", axum::routing::delete(auth::my_sessions::close))
+        .route("/admin/journal", get(journal::list))
+        .route("/admin/journal/people", get(journal::people))
         .route("/auth/password/forgot", post(h::forgot_password))
         .route("/auth/password/token", post(h::token_info))
         .route("/auth/password/set", post(h::set_password))
