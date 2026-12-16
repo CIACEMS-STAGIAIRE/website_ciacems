@@ -19,7 +19,7 @@ use crate::{
     mail::templates,
     security::client::Client,
     state::AppState,
-    users::{self, Role, audit, looks_like_email, normalize_email},
+    users::{self, Role, looks_like_email, normalize_email},
 };
 
 const CONTRACTS: &[&str] = &["cdi", "cdd", "stage", "consultant"];
@@ -179,7 +179,7 @@ pub async fn update(
 }
 
 /// The role as people read it.
-fn role_label(r: Role) -> &'static str {
+pub(crate) fn role_label(r: Role) -> &'static str {
     match r {
         Role::Admin => "administrateur",
         Role::Direction => "direction",
@@ -209,8 +209,7 @@ async fn change_email(state: &AppState, me: &CurrentUser, client: &Client, id: U
     };
     sqlx::query("UPDATE password_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL").bind(id).execute(&state.pool).await?;
     session::revoke_all(state, id, None).await?;
-    let detail = format!("{} → {} par {}", user.email, email, me.email);
-    audit(&state.pool, Some(id), Some(&email), "email_changed", client, Some(&detail)).await?;
+    journal::trace(state, me, client, "email_changed", format!("{} — {} → {email}", user.full_name, user.email)).await;
     if user.password_hash.is_none() && user.is_active {
         let link = issue_password_token(state, id, "invite").await?;
         state.mailer.send(templates::invitation(&email, &user.full_name, &link, state.config.invite_ttl.as_secs() / 3600));

@@ -270,3 +270,44 @@ async fn trace_n_echoue_jamais(pool: PgPool) {
     // No panic, no error: the action it records has already succeeded.
     erp_api::journal::trace(&app.state, &me, &client, "document_deleted", "Pièce").await;
 }
+
+/// Account actions name the administrator who did them; the account concerned is in the detail.
+#[sqlx::test]
+async fn actions_sur_les_comptes_au_nom_de_l_admin(pool: PgPool) {
+    let app = App::new(pool, |_| {});
+    let root_id = app.user("root@ciacems.net", Role::Admin).await;
+    let root = app.sign_in("root@ciacems.net", GOOD, IP).await;
+    let r = app
+        .call("POST", "/api/admin/users", Some(json!({"full_name": "Awa Koné", "email": "awa@ciacems.net", "role": "employe"})), &root, IP)
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let awa = r.body["id"].as_str().unwrap().to_owned();
+    for action in ["invite", "disable", "enable", "unlock"] {
+        let r = app.call("POST", &format!("/api/admin/users/{awa}/{action}"), None, &root, IP).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{action}: {:?}", r.body);
+    }
+    let (s, b) = journal(&app, &root, &format!("?user_id={root_id}&group=comptes")).await;
+    assert_eq!(s, StatusCode::OK);
+    let mut kinds: Vec<&str> = b["events"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap()).collect();
+    kinds.sort();
+    assert_eq!(kinds, ["invite_resent", "user_created", "user_disabled", "user_enabled", "user_unlocked"]);
+    for e in b["events"].as_array().unwrap() {
+        assert_eq!(e["person"], "Test Personne", "{e}");
+        assert!(e["detail"].as_str().unwrap().contains("Awa Koné (awa@ciacems.net)"), "{e}");
+    }
+    app.logged("user_created", "Awa Koné (awa@ciacems.net) — rôle : employé").await;
+}
+
+/// Details read in French on the Journal page.
+#[sqlx::test]
+async fn details_en_francais(pool: PgPool) {
+    let app = App::new(pool, |_| {});
+    app.user("b@ciacems.net", Role::Employe).await;
+    let r = app.call("POST", "/api/auth/password/forgot", Some(json!({"email": "b@ciacems.net"})), "", IP).await;
+    assert!(r.status.is_success(), "{:?}", r.body);
+    app.logged("reset_requested", "lien de réinitialisation").await;
+    let r = app.call("POST", "/api/auth/login", Some(json!({"email": "b@ciacems.net", "password": GOOD})), "", IP).await;
+    let challenge = common::cookie_header(&r.cookies);
+    app.call("POST", "/api/auth/code", Some(json!({"code": "000000"})), &challenge, IP).await;
+    app.logged("otp_failed", "essai 1").await;
+}

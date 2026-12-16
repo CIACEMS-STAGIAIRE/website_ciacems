@@ -17,6 +17,7 @@ use crate::{
     mail::templates,
     security::client::Client,
     state::AppState,
+    journal,
     users::{self, Role, audit, looks_like_email, normalize_email},
 };
 
@@ -74,7 +75,8 @@ pub async fn create_user(
     let id = create_account(&state, &email, &full_name, body.role, Some(me.id)).await?;
     let link = issue_password_token(&state, id, "invite").await?;
     state.mailer.send(templates::invitation(&email, &full_name, &link, state.config.invite_ttl.as_secs() / 3600));
-    audit(&state.pool, Some(id), Some(&email), "user_created", &client, Some(&format!("by {} as {}", me.email, body.role.as_str()))).await?;
+    let role = crate::modules::staff::role_label(body.role);
+    journal::trace(&state, &me, &client, "user_created", format!("{full_name} ({email}) — rôle : {role}")).await;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }
 
@@ -104,6 +106,11 @@ pub async fn create_account(
     }
 }
 
+/// The account an administrator acted on, as written in the journal.
+fn concerned(user: &users::User) -> String {
+    format!("{} ({})", user.full_name, user.email)
+}
+
 async fn target(state: &AppState, id: Uuid) -> AppResult<users::User> {
     users::find_by_id(&state.pool, id).await?.ok_or(AppError::NotFound)
 }
@@ -127,7 +134,7 @@ pub async fn resend_invite(
         let link = issue_password_token(&state, id, "invite").await?;
         state.mailer.send(templates::invitation(&user.email, &user.full_name, &link, state.config.invite_ttl.as_secs() / 3600));
     }
-    audit(&state.pool, Some(id), Some(&user.email), "invite_resent", &client, Some(&me.email)).await?;
+    journal::trace(&state, &me, &client, "invite_resent", concerned(&user)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -146,7 +153,7 @@ pub async fn disable_user(
     sqlx::query("UPDATE users SET is_active = false, updated_at = now() WHERE id = $1").bind(id).execute(&state.pool).await?;
     sqlx::query("UPDATE password_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL").bind(id).execute(&state.pool).await?;
     session::revoke_all(&state, id, None).await?;
-    audit(&state.pool, Some(id), Some(&user.email), "user_disabled", &client, Some(&me.email)).await?;
+    journal::trace(&state, &me, &client, "user_disabled", concerned(&user)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -159,7 +166,7 @@ pub async fn enable_user(
     me.require(Role::Admin)?;
     let user = target(&state, id).await?;
     sqlx::query("UPDATE users SET is_active = true, updated_at = now() WHERE id = $1").bind(id).execute(&state.pool).await?;
-    audit(&state.pool, Some(id), Some(&user.email), "user_enabled", &client, Some(&me.email)).await?;
+    journal::trace(&state, &me, &client, "user_enabled", concerned(&user)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -177,7 +184,7 @@ pub async fn unlock_user(
         .execute(&state.pool)
         .await?;
     state.limiter.clear("login_fail_account", &normalize_email(&user.email)).await?;
-    audit(&state.pool, Some(id), Some(&user.email), "user_unlocked", &client, Some(&me.email)).await?;
+    journal::trace(&state, &me, &client, "user_unlocked", concerned(&user)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -273,6 +280,6 @@ pub async fn delete_user(
     {
         tracing::warn!(error = %e, "deleted account: vault files left behind");
     }
-    audit(&state.pool, None, Some(&user.email), "user_deleted", &client, Some(&format!("{} par {}", user.full_name, me.email))).await?;
+    journal::trace(&state, &me, &client, "user_deleted", concerned(&user)).await;
     Ok(StatusCode::NO_CONTENT)
 }

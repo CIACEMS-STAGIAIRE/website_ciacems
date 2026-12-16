@@ -33,7 +33,7 @@ const LABELS: Record<string, string> = {
   vault_created: 'Coffre-fort créé',
   vault_opened: 'Coffre-fort ouvert',
   vault_locked: 'Coffre-fort verrouillé',
-  vault_unlock_failed: 'Code du coffre-fort erroné',
+  vault_unlock_failed: 'Ouverture du coffre-fort refusée (phrase ou code erroné)',
   vault_pin_failed: 'Code du coffre-fort erroné',
   vault_pin_changed: 'Code du coffre-fort modifié',
   vault_passphrase_changed: 'Phrase de secours modifiée',

@@ -158,7 +158,7 @@ async fn register_failure(state: &AppState, user: &User, client: &Client) -> App
         .await?;
         let when = until.0.format(&time::format_description::well_known::Rfc2822).unwrap_or_default();
         state.mailer.send(templates::account_locked(&user.email, &user.full_name, &when));
-        audit(&state.pool, Some(user.id), Some(&user.email), "account_locked", client, Some(&format!("level {level}"))).await?;
+        audit(&state.pool, Some(user.id), Some(&user.email), "account_locked", client, Some(&format!("niveau {level}"))).await?;
     } else {
         sqlx::query("UPDATE users SET failed_logins = $2, updated_at = now() WHERE id = $1")
             .bind(user.id)
@@ -226,7 +226,7 @@ pub async fn verify_code(
         .bind(exhausted)
         .execute(&state.pool)
         .await?;
-        audit(&state.pool, Some(ch.user_id), None, "otp_failed", &client, Some(&format!("attempt {attempts}"))).await?;
+        audit(&state.pool, Some(ch.user_id), None, "otp_failed", &client, Some(&format!("essai {attempts}"))).await?;
         if exhausted {
             return Err(AppError::LoginExpired);
         }
@@ -344,7 +344,7 @@ pub async fn forgot_password(
         templates::invitation(&user.email, &user.full_name, &link, state.config.invite_ttl.as_secs() / 3600)
     };
     state.mailer.send(email_msg);
-    audit(&state.pool, Some(user.id), Some(&user.email), "reset_requested", &client, Some(purpose)).await?;
+    audit(&state.pool, Some(user.id), Some(&user.email), "reset_requested", &client, Some(purpose_label(purpose))).await?;
     Ok(answer)
 }
 
@@ -454,7 +454,7 @@ pub async fn set_password(
     if purpose == "reset" {
         state.mailer.send(templates::password_changed(&user.email, &user.full_name));
     }
-    audit(&state.pool, Some(user.id), Some(&user.email), "password_set", &client, Some(&purpose)).await?;
+    audit(&state.pool, Some(user.id), Some(&user.email), "password_set", &client, Some(purpose_label(&purpose))).await?;
     Ok(Json(json!({ "message": "Mot de passe enregistré. Vous pouvez maintenant vous connecter." })))
 }
 
@@ -495,6 +495,11 @@ pub async fn change_password(
     state.mailer.send(templates::password_changed(&user.email, &user.full_name));
     audit(&state.pool, Some(user.id), Some(&user.email), "password_changed", &client, None).await?;
     Ok(Json(json!({ "message": "Mot de passe modifié. Vos autres sessions ont été fermées." })))
+}
+
+/// How a password link reads in the journal.
+fn purpose_label(purpose: &str) -> &'static str {
+    if purpose == "invite" { "invitation" } else { "lien de réinitialisation" }
 }
 
 #[cfg(test)]

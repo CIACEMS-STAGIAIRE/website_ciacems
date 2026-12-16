@@ -46,3 +46,8 @@ test('each filter group has a name', () => {
     assert.ok(groupLabels[g], g)
   }
 })
+
+test('a failed unlock with the passphrase is not mistaken for a wrong PIN', () => {
+  assert.notEqual(eventLabel('vault_unlock_failed'), eventLabel('vault_pin_failed'))
+  assert.match(eventLabel('vault_unlock_failed'), /phrase/)
+})
