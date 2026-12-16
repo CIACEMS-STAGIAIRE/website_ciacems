@@ -453,3 +453,33 @@ async fn compteur_sans_les_prives(pool: PgPool) {
         2
     );
 }
+
+#[sqlx::test]
+async fn personne_desactivee_ne_bloque_pas(pool: PgPool) {
+    let t = team(pool).await;
+    let (b, s) = (t.b_id.to_string(), t.stag_id.to_string());
+    let id = file_ok(&t.app, &t.a, &[("visibility", "personnes"), ("shared_with", &b), ("shared_with", &s)]).await;
+    sqlx::query("UPDATE users SET is_active = false WHERE id = $1").bind(t.b_id).execute(&t.app.state.pool).await.unwrap();
+    // The deactivated person no longer shows among the chosen people.
+    let d = get(&t.app, &t.a, &id).await.1;
+    assert_eq!(d["shared_with"], json!([{"id": s, "full_name": "Test Personne"}]));
+    // An older copy of the list, still holding them, does not block archiving.
+    let r = t
+        .app
+        .call(
+            "PUT",
+            &format!("/api/documents/{id}"),
+            Some(json!({"title": "Pièce", "visibility": "personnes", "shared_with": [t.b_id, t.stag_id], "is_archived": true})),
+            &t.a,
+            IP,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{:?}", r.body);
+    // A deactivated person newly added is still refused.
+    let other = file_ok(&t.app, &t.a, &[("visibility", "personnes"), ("shared_with", &s)]).await;
+    let r = t
+        .app
+        .call("PUT", &format!("/api/documents/{other}"), Some(json!({"title": "Pièce", "visibility": "personnes", "shared_with": [t.b_id, t.stag_id]})), &t.a, IP)
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+}

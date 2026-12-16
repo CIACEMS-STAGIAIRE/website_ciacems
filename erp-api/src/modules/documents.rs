@@ -123,7 +123,7 @@ async fn finish(state: &AppState, me: &CurrentUser, docs: &mut [Document]) -> Ap
     } else {
         sqlx::query_as(
             "SELECT s.document_id, u.id, u.full_name FROM document_shares s JOIN users u ON u.id = s.user_id
-             WHERE s.document_id = ANY($1) ORDER BY lower(u.full_name)",
+             WHERE s.document_id = ANY($1) AND u.is_active ORDER BY lower(u.full_name)",
         )
         .bind(&ids)
         .fetch_all(&state.pool)
@@ -242,7 +242,16 @@ struct CleanMeta {
 
 /// `author` is who filed the document (never stored among the chosen people); `default_visibility`
 /// applies when none is sent.
-async fn clean(state: &AppState, m: Meta, fallback_title: &str, author: Option<Uuid>, default_visibility: &str) -> AppResult<CleanMeta> {
+/// `doc` is the document being edited: people already chosen for it who have since been
+/// deactivated are dropped quietly, so they never block an edit or an archive.
+async fn clean(
+    state: &AppState,
+    m: Meta,
+    fallback_title: &str,
+    author: Option<Uuid>,
+    default_visibility: &str,
+    doc: Option<Uuid>,
+) -> AppResult<CleanMeta> {
     let title = match opt_text(m.title, 200, "Le titre")? {
         Some(t) => t,
         None => req_text(fallback_title.to_owned(), 200, "Le titre")?,
@@ -262,6 +271,16 @@ async fn clean(state: &AppState, m: Meta, fallback_title: &str, author: Option<U
             if Some(id) != author && !shared_with.contains(&id) {
                 shared_with.push(id);
             }
+        }
+        if let Some(doc) = doc {
+            let gone: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT s.user_id FROM document_shares s JOIN users u ON u.id = s.user_id
+                 WHERE s.document_id = $1 AND NOT u.is_active",
+            )
+            .bind(doc)
+            .fetch_all(&state.pool)
+            .await?;
+            shared_with.retain(|id| !gone.contains(id));
         }
         if shared_with.is_empty() {
             return Err(bad("Choisissez au moins une personne."));
@@ -392,7 +411,7 @@ async fn receive(
         bad("Type de fichier refusé ou contenu qui ne correspond pas à l'extension. Acceptés : PDF, images (PNG, JPG, WebP), Word, Excel, PowerPoint, OpenDocument, ZIP, TXT, CSV.")
     })?;
     let fallback = file_name.rsplit_once('.').map(|(b, _)| b).unwrap_or(&file_name).to_owned();
-    let m = clean(state, meta, &fallback, Some(me.id), if is_office(me) { "equipe" } else { "prive" }).await?;
+    let m = clean(state, meta, &fallback, Some(me.id), if is_office(me) { "equipe" } else { "prive" }, None).await?;
     tokio::fs::rename(tmp, path_of(state, id)).await.map_err(|e| AppError::Internal(e.into()))?;
     let inserted = insert(state, me, id, &m, &file_name, mime, size, &sha256).await;
     if let Err(e) = inserted {
@@ -560,7 +579,7 @@ pub async fn update(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
         return Err(AppError::Forbidden);
     }
     let archived = m.is_archived;
-    let c = clean(&state, m, "", d.uploaded_by, &d.visibility).await?;
+    let c = clean(&state, m, "", d.uploaded_by, &d.visibility, Some(id)).await?;
     if !d.is_mine && matches!(c.visibility.as_str(), "prive" | "personnes") {
         return Err(bad("Seul l'auteur peut rendre ce document privé ou le réserver à des personnes choisies."));
     }
