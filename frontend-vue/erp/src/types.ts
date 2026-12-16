@@ -1,3 +1,5 @@
+import type { Visibility } from './visibility'
+
 // Formes renvoyées par erp-api pour les modules du lot 2.
 
 export interface Project {
@@ -92,7 +94,7 @@ export interface Doc {
   reference: string | null
   description: string | null
   doc_date: string | null
-  visibility: 'equipe' | 'direction'
+  visibility: Visibility
   client_id: string | null
   client_name: string | null
   project_id: string | null
@@ -103,6 +105,12 @@ export interface Doc {
   is_archived: boolean
   uploaded_by_name: string | null
   created_at: string
+  /** Filed by the caller. */
+  is_mine: boolean
+  /** The caller may edit or archive it. */
+  can_edit: boolean
+  /** People chosen for a « personnes » document. */
+  shared_with: { id: string; full_name: string }[]
 }
 
 export interface SignatureRequest {

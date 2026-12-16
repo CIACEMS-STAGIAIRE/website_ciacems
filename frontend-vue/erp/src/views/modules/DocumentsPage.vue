@@ -4,18 +4,19 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
 import Modal from '../../components/Modal.vue'
+import VisibilityPicker from '../../components/VisibilityPicker.vue'
 import { docCategories, fmtDate, fmtSize, nullify } from '../../labels'
 import { openPrint, printable } from '../../printer'
 import { desktopInvoke } from '../../scanner'
 import { currentUser } from '../../session'
 import type { Doc } from '../../types'
+import { badge, defaultVisibility, visibilityLabels, type Visibility } from '../../visibility'
 import '../app/workspace.css'
 import './modules.css'
 
 const route = useRoute()
 const router = useRouter()
 const role = computed(() => currentUser.value!.role)
-const canFile = computed(() => ['admin', 'direction', 'assistante'].includes(role.value))
 const view = computed(() => (route.query.vue === 'courrier' || route.query.vue === 'archives' ? route.query.vue : 'tous'))
 const setView = (v: string) => router.replace({ query: v === 'tous' ? {} : { vue: v } })
 
@@ -25,6 +26,7 @@ const error = ref('')
 const notice = ref('')
 const search = ref('')
 const category = ref('')
+const mine = ref(false)
 let timer: number | undefined
 
 function fail(e: unknown) {
@@ -37,6 +39,7 @@ async function load() {
   if (search.value.trim()) p.set('q', search.value.trim())
   if (category.value) p.set('category', category.value)
   if (view.value === 'archives') p.set('archived', 'true')
+  if (mine.value) p.set('mine', 'true')
   try {
     docs.value = (await api<{ documents: Doc[] }>(`/documents?${p}`)).documents
   } catch (e) {
@@ -46,7 +49,7 @@ async function load() {
   }
 }
 onMounted(load)
-watch([view, category], load)
+watch([view, category, mine], load)
 watch(search, () => {
   clearTimeout(timer)
   timer = window.setTimeout(load, 250)
@@ -75,10 +78,11 @@ const formError = ref('')
 const clients = ref<{ id: string; name: string }[]>([])
 const projects = ref<{ id: string; name: string }[]>([])
 const blank = () => ({
-  title: '', category: view.value === 'courrier' ? 'courrier_entrant' : 'autre', reference: '', doc_date: '', visibility: 'equipe',
-  client_id: '', project_id: '', description: '',
+  title: '', category: view.value === 'courrier' ? 'courrier_entrant' : 'autre', reference: '', doc_date: '',
+  visibility: defaultVisibility(role.value) as Visibility, client_id: '', project_id: '', description: '',
 })
 const form = ref(blank())
+const shared = ref<string[]>([])
 const MAX = 25 * 1024 * 1024
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.pptx,.odt,.ods,.zip,.doc,.xls,.txt,.csv'
 
@@ -94,6 +98,7 @@ function openUpload() {
   editing.value = null
   file.value = null
   form.value = blank()
+  shared.value = []
   formError.value = ''
   progress.value = null
   open.value = true
@@ -105,6 +110,7 @@ function openEdit(d: Doc) {
     title: d.title, category: d.category, reference: d.reference ?? '', doc_date: d.doc_date ?? '', visibility: d.visibility,
     client_id: d.client_id ?? '', project_id: d.project_id ?? '', description: d.description ?? '',
   }
+  shared.value = d.shared_with.map((p) => p.id)
   formError.value = ''
   open.value = true
   loadLinks()
@@ -148,15 +154,20 @@ function send(data: FormData): Promise<void> {
   })
 }
 
+/** Chosen people are sent only for « Personnes choisies ». */
+const sharedIds = () => (form.value.visibility === 'personnes' ? shared.value : [])
+const missingPeople = computed(() => form.value.visibility === 'personnes' && !shared.value.length)
+
 async function save() {
   formError.value = ''
   try {
     if (editing.value) {
-      await api(`/documents/${editing.value.id}`, { method: 'PUT', body: nullify(form.value) })
+      await api(`/documents/${editing.value.id}`, { method: 'PUT', body: { ...nullify(form.value), shared_with: sharedIds() } })
       notice.value = `« ${form.value.title} » mis à jour.`
     } else {
       const data = new FormData()
       for (const [k, v] of Object.entries(form.value)) if (v) data.append(k, v)
+      for (const id of sharedIds()) data.append('shared_with', id)
       data.append('file', file.value!)
       progress.value = 0
       await send(data)
@@ -173,7 +184,8 @@ async function save() {
 
 async function archive(d: Doc, value: boolean) {
   try {
-    await api(`/documents/${d.id}`, { method: 'PUT', body: { ...nullify({ ...d }), is_archived: value } })
+    const { shared_with, ...rest } = d
+    await api(`/documents/${d.id}`, { method: 'PUT', body: { ...nullify(rest), shared_with: shared_with.map((p) => p.id), is_archived: value } })
     notice.value = value ? `« ${d.title} » archivé.` : `« ${d.title} » restauré.`
     await load()
   } catch (e) {
@@ -197,19 +209,21 @@ async function remove(d: Doc) {
     <header class="page-head rise d1">
       <div>
         <h1>{{ view === 'courrier' ? 'Courrier' : view === 'archives' ? 'Archives' : 'Documents' }}</h1>
-        <p v-if="canFile">Courriers, contrats, devis, factures et pièces administratives, classés et retrouvables en un instant.</p>
-        <p v-else>Les documents partagés avec toute l’équipe.</p>
+        <p>Courriers, contrats, devis, factures et pièces de travail, classés et retrouvables en un instant. Chacun choisit qui voit ce qu’il dépose.</p>
       </div>
-      <button v-if="canFile && view !== 'archives'" class="btn" type="button" @click="openUpload"><Icon name="plus" :size="18" /> Déposer un document</button>
+      <button v-if="view !== 'archives'" class="btn" type="button" @click="openUpload"><Icon name="plus" :size="18" /> Déposer un document</button>
     </header>
 
     <div class="toolbar rise d2">
       <div class="pills" role="group" aria-label="Documents affichés">
         <button type="button" :aria-pressed="view === 'tous'" @click="setView('tous')">Tous</button>
         <button type="button" :aria-pressed="view === 'courrier'" @click="setView('courrier')">Courrier</button>
-        <button v-if="canFile" type="button" :aria-pressed="view === 'archives'" @click="setView('archives')">Archives</button>
+        <button type="button" :aria-pressed="view === 'archives'" @click="setView('archives')">Archives</button>
       </div>
       <div class="filters">
+        <div class="pills" role="group" aria-label="Auteur">
+          <button type="button" :aria-pressed="mine" @click="mine = !mine">Mes documents</button>
+        </div>
         <label class="field"><span class="sr">Catégorie</span>
           <select v-model="category"><option value="">Toutes les catégories</option><option v-for="(v, k) in docCategories" :key="k" :value="k">{{ v }}</option></select>
         </label>
@@ -223,7 +237,7 @@ async function remove(d: Doc) {
     <div class="card table-wrap rise d3">
       <p v-if="loading && !docs.length" class="empty">Chargement…</p>
       <p v-else-if="!shown.length" class="empty">
-        {{ search || category ? 'Aucun document ne correspond à cette recherche.' : view === 'archives' ? 'Aucun document archivé.' : canFile ? 'Aucun document pour le moment. Déposez le premier avec « Déposer un document ».' : 'Aucun document partagé pour le moment.' }}
+        {{ search || category || mine ? 'Aucun document ne correspond à cette recherche.' : view === 'archives' ? 'Aucun document archivé.' : 'Aucun document pour le moment. Déposez le premier avec « Déposer un document ».' }}
       </p>
       <table v-else class="data">
         <thead><tr><th>Document</th><th>Catégorie</th><th>Lié à</th><th>Date</th><th class="num">Taille</th><th><span class="sr">Actions</span></th></tr></thead>
@@ -233,8 +247,12 @@ async function remove(d: Doc) {
               <div class="person">
                 <span class="ext" :class="extTone(d)">{{ ext(d) }}</span>
                 <div>
-                  <strong>{{ d.title }} <Icon v-if="d.visibility === 'direction'" name="lock" :size="13" class="lock" /></strong>
-                  <small>{{ d.reference ? `${d.reference} · ` : '' }}{{ d.file_name }}</small>
+                  <strong>{{ d.title }}</strong>
+                  <span
+                    class="vis-badge" :class="d.visibility"
+                    :title="d.visibility === 'personnes' ? `Visible par vous et : ${d.shared_with.map((p) => p.full_name).join(', ')}` : visibilityLabels[d.visibility]"
+                  ><Icon v-if="d.visibility === 'prive' || d.visibility === 'direction'" name="lock" :size="11" />{{ badge(d.visibility, d.shared_with.length) }}</span>
+                  <small class="block">{{ d.reference ? `${d.reference} · ` : '' }}{{ d.file_name }}</small>
                 </div>
               </div>
             </td>
@@ -251,7 +269,7 @@ async function remove(d: Doc) {
                 <a v-if="viewable(d)" class="icon-btn" :href="fileUrl(d)" target="_blank" rel="noopener" title="Ouvrir dans un onglet"><Icon name="eye" :size="16" /></a>
                 <button v-if="canPrint && printable(d.mime)" class="icon-btn" type="button" title="Imprimer" @click="openPrint({ title: d.title, url: fileUrl(d) })"><Icon name="printer" :size="16" /></button>
                 <a class="icon-btn" :href="fileUrl(d, true)" title="Télécharger"><Icon name="download" :size="16" /></a>
-                <template v-if="canFile">
+                <template v-if="d.can_edit">
                   <button class="icon-btn" type="button" title="Modifier" @click="openEdit(d)"><Icon name="pen" :size="16" /></button>
                   <button class="icon-btn" type="button" :title="d.is_archived ? 'Restaurer' : 'Archiver'" @click="archive(d, !d.is_archived)"><Icon :name="d.is_archived ? 'unlock' : 'archive'" :size="16" /></button>
                 </template>
@@ -279,20 +297,18 @@ async function remove(d: Doc) {
         <label class="field"><span>Catégorie</span><select v-model="form.category"><option v-for="(v, k) in docCategories" :key="k" :value="k">{{ v }}</option></select></label>
         <label class="field"><span>Référence <small class="muted">(n° de courrier, de facture…)</small></span><input v-model.trim="form.reference" maxlength="80" /></label>
         <label class="field"><span>Date du document</span><input v-model="form.doc_date" type="date" /></label>
-        <label class="field">
-          <span>Visible par</span>
-          <select v-model="form.visibility"><option value="equipe">Toute l’équipe</option><option value="direction">Direction et assistante seulement</option></select>
-        </label>
         <label class="field"><span>Client</span><select v-model="form.client_id"><option value="">Aucun</option><option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
         <label class="field"><span>Projet</span><select v-model="form.project_id"><option value="">Aucun</option><option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
         <label class="field full"><span>Description</span><textarea v-model="form.description" maxlength="4000" rows="3" /></label>
+        <VisibilityPicker v-model:visibility="form.visibility" v-model:shared="shared" :author-only="!!editing && !editing.is_mine" />
         <div v-if="progress !== null" class="full upload-progress">
           <div class="progress"><i :style="{ width: `${progress}%` }" /></div><small>Envoi… {{ progress }} %</small>
         </div>
         <p v-if="formError" class="notice error full" role="alert">{{ formError }}</p>
         <div class="form-actions full">
           <button class="btn ghost" type="button" :disabled="progress !== null" @click="open = false">Annuler</button>
-          <button class="btn" type="submit" :disabled="progress !== null || (!editing && !file) || !form.title">{{ editing ? 'Enregistrer' : progress !== null ? 'Envoi…' : 'Déposer' }}</button>
+          <small v-if="missingPeople" class="muted">Cochez au moins une personne.</small>
+          <button class="btn" type="submit" :disabled="progress !== null || (!editing && !file) || !form.title || missingPeople">{{ editing ? 'Enregistrer' : progress !== null ? 'Envoi…' : 'Déposer' }}</button>
         </div>
       </form>
     </Modal>
@@ -309,7 +325,10 @@ async function remove(d: Doc) {
 .ext.pdf { background: #fde8e6; color: #a3241a; }
 .ext.img { background: #e2eef8; color: #1d5f93; }
 .ext.sheet { background: #e3f4ea; color: var(--ok); }
-.lock { color: var(--muted); vertical-align: -1px; }
+.vis-badge { display: flex; align-items: center; gap: 4px; margin: 3px 0 2px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--tile); color: var(--muted); width: fit-content; }
+.vis-badge.prive { background: #fdf0dc; color: #8a5a10; }
+.vis-badge.personnes { background: #e7f0f8; color: #1d5f93; }
+.vis-badge.direction { background: #efe9f8; color: #5b3d8f; }
 .link { color: var(--ink); font-weight: 500; }
 .block { display: block; }
 .drop {

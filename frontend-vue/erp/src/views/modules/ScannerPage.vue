@@ -4,10 +4,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, ApiError } from '../../api'
 import Icon from '../../components/Icon.vue'
+import VisibilityPicker from '../../components/VisibilityPicker.vue'
 import { docCategories, fmtSize, todayIso } from '../../labels'
 import { loadAddress, saveAddress } from '../../printer'
 import { defaultDpi, desktopInvoke, printerState, tooHeavy, type Check } from '../../scanner'
 import { uploadForm } from '../../upload'
+import type { Visibility } from '../../visibility'
 import '../app/workspace.css'
 import './modules.css'
 
@@ -102,8 +104,13 @@ async function clearAll() {
 // ——— Rangement dans Documents ———
 const clients = ref<{ id: string; name: string }[]>([])
 const projects = ref<{ id: string; name: string }[]>([])
-const blank = () => ({ title: '', category: 'courrier_entrant', reference: '', doc_date: todayIso(), visibility: 'equipe', client_id: '', project_id: '', description: '' })
+const blank = () => ({
+  title: '', category: 'courrier_entrant', reference: '', doc_date: todayIso(), visibility: 'equipe' as Visibility,
+  client_id: '', project_id: '', description: '',
+})
 const form = ref(blank())
+const shared = ref<string[]>([])
+const missingPeople = computed(() => form.value.visibility === 'personnes' && !shared.value.length)
 const progress = ref<number | null>(null)
 const saveError = ref('')
 const pdfSize = ref<number | null>(null)
@@ -122,12 +129,14 @@ async function save() {
     const name = `${form.value.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 120) || 'numerisation'}.pdf`
     const data = new FormData()
     for (const [k, v] of Object.entries(form.value)) if (v) data.append(k, v)
+    if (form.value.visibility === 'personnes') for (const id of shared.value) data.append('shared_with', id)
     data.append('file', new File([pdf], name, { type: 'application/pdf' }))
     await uploadForm('/documents', data, (p) => (progress.value = p))
     notice.value = `« ${form.value.title} » est rangé dans Documents (${thumbs.value.length} page${thumbs.value.length > 1 ? 's' : ''}).`
     await invoke('scan_clear')
     await loadThumbs(0)
     form.value = blank()
+    shared.value = []
   } catch (e) {
     saveError.value = why(e)
   } finally {
@@ -243,19 +252,16 @@ onBeforeUnmount(clearThumbs)
           <label class="field"><span>Catégorie</span><select v-model="form.category"><option v-for="(v, k) in docCategories" :key="k" :value="k">{{ v }}</option></select></label>
           <label class="field"><span>Référence <small class="muted">(n° de courrier…)</small></span><input v-model.trim="form.reference" maxlength="80" /></label>
           <label class="field"><span>Date du document</span><input v-model="form.doc_date" type="date" /></label>
-          <label class="field">
-            <span>Visible par</span>
-            <select v-model="form.visibility"><option value="equipe">Toute l’équipe</option><option value="direction">Direction et assistante seulement</option></select>
-          </label>
           <label class="field"><span>Client</span><select v-model="form.client_id"><option value="">Aucun</option><option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
           <label class="field"><span>Projet</span><select v-model="form.project_id"><option value="">Aucun</option><option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+          <VisibilityPicker v-model:visibility="form.visibility" v-model:shared="shared" />
           <div v-if="progress !== null" class="full scan-progress">
             <div class="progress"><i :style="{ width: `${progress}%` }" /></div><small>Envoi… {{ progress }} %</small>
           </div>
           <p v-if="saveError" class="notice error full" role="alert">{{ saveError }}</p>
           <div class="form-actions full">
             <small v-if="pdfSize" class="muted">PDF : {{ fmtSize(pdfSize) }}</small>
-            <button class="btn" type="submit" :disabled="progress !== null || !form.title">{{ progress !== null ? 'Envoi…' : 'Ranger le PDF' }}</button>
+            <button class="btn" type="submit" :disabled="progress !== null || !form.title || missingPeople">{{ progress !== null ? 'Envoi…' : 'Ranger le PDF' }}</button>
           </div>
         </form>
       </section>
