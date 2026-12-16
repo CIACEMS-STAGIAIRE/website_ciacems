@@ -52,6 +52,11 @@ pub async fn trace(
     }
 }
 
+/// An amount as the journal writes it: « 1 250 000 FCFA ».
+pub fn fcfa(n: i64) -> String {
+    format!("{} FCFA", crate::modules::sales::money::group(n).replace('\u{202f}', " "))
+}
+
 /// The type of an action, for the filter.
 pub fn group_of(kind: &str) -> &'static str {
     let starts = |p: &[&str]| p.iter().any(|x| kind.starts_with(x));

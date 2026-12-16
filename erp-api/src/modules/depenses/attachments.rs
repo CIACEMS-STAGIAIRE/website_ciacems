@@ -21,6 +21,7 @@ use super::{
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
     modules::{
         documents::{content_disposition, detect, safe_name, tokio_util_stream},
         require_roles,
@@ -209,17 +210,21 @@ pub async fn open(
 pub async fn remove(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Path((id, pid)): Path<(Uuid, Uuid)>,
 ) -> AppResult<StatusCode> {
     require_roles(&me, ROLES_WRITE)?;
-    if !orders::editable(&orders::fetch(&state, id).await?) {
+    let order = orders::fetch(&state, id).await?;
+    if !orders::editable(&order) {
         return Err(not_now());
     }
-    find(&state, id, pid).await?;
+    let a = find(&state, id, pid).await?;
     sqlx::query("DELETE FROM expense_attachments WHERE id = $1")
         .bind(pid)
         .execute(&state.pool)
         .await?;
     let _ = tokio::fs::remove_file(attachments_dir(&state).join(pid.to_string())).await;
+    let number = order.number.as_deref().unwrap_or("brouillon");
+    journal::trace(&state, &me, &client, "expense_attachment_deleted", format!("{number} — {}", a.file_name)).await;
     Ok(StatusCode::NO_CONTENT)
 }

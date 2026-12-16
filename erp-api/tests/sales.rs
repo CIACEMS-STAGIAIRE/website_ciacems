@@ -145,6 +145,9 @@ async fn numbers_follow_each_other_per_kind_and_year(pool: PgPool) {
     assert_eq!(t.call(&t.dg, "POST", &format!("/api/sales/{d}/issue"), None).await.1["number"], "FAC-2027-0003");
     // Issuing twice changes nothing.
     assert_eq!(t.call(&t.dg, "POST", &format!("/api/sales/{d}/issue"), None).await.0, 409);
+    t.app.logged("sale_issued", "FAC-2027-0001 — Ministère du Plan — ").await;
+    t.app.logged("sale_issued", " FCFA").await;
+    t.app.logged("sale_deleted", "brouillon — Ministère du Plan").await;
 
     let doc = t.doc(&d).await;
     assert_eq!(doc["document"]["issue_date"], "2027-03-10");
@@ -198,6 +201,9 @@ async fn an_accepted_quote_becomes_an_invoice(pool: PgPool) {
     t.call(&t.dg, "POST", &format!("/api/sales/{other}/issue"), None).await;
     assert_eq!(t.call(&t.dg, "POST", &format!("/api/sales/{other}/status"), Some(json!({"status": "refuse"}))).await.0, 200);
     assert_eq!(t.call(&t.dg, "POST", &format!("/api/sales/{other}/status"), Some(json!({"status": "paye"}))).await.0, 422);
+    t.app.logged("sale_invoiced", "DEV-2027-0001").await;
+    t.app.logged("sale_invoiced", "→ nouvelle facture (brouillon)").await;
+    t.app.logged("sale_status_changed", "statut : émis → refusé").await;
 }
 
 #[sqlx::test]
@@ -235,6 +241,9 @@ async fn payments_settle_an_invoice(pool: PgPool) {
     let actions: Vec<&str> = d["events"].as_array().unwrap().iter().map(|e| e["action"].as_str().unwrap()).collect();
     assert!(actions.contains(&"paiement_supprime"), "{actions:?}");
     assert!(actions.contains(&"emise"), "{actions:?}");
+    t.app.logged("payment_added", "FAC-2027-0001").await;
+    t.app.logged("payment_added", "paiement : 200 000 FCFA (virement)").await;
+    t.app.logged("payment_deleted", "paiement retiré : 200 000 FCFA").await;
 }
 
 #[sqlx::test]
@@ -273,6 +282,8 @@ async fn a_credit_note_cancels_all_or_part_of_an_invoice(pool: PgPool) {
     let full = b["id"].as_str().unwrap();
     let (s, b) = t.call(&t.dg, "POST", &format!("/api/sales/{full}/issue"), None).await;
     assert_eq!(s, 422, "{b}");
+    t.app.logged("sale_credit_note", "FAC-2027-0001").await;
+    t.app.logged("sale_issued", "AV-2027-0001").await;
 }
 
 #[sqlx::test]
@@ -286,6 +297,8 @@ async fn the_fne_reference_is_typed_on_issued_invoices(pool: PgPool) {
     let d = t.doc(&id).await;
     assert_eq!(d["document"]["fne_status"], "certifiee");
     assert_eq!(d["document"]["fne_reference"], "2027-FNE-000123");
+    t.app.logged("sale_fne_set", "FAC-2027-0001").await;
+    t.app.logged("sale_fne_set", "FNE : 2027-FNE-000123").await;
     t.call(&t.assistante, "PUT", &format!("/api/sales/{id}/fne"), Some(json!({"reference": ""}))).await;
     assert_eq!(t.doc(&id).await["document"]["fne_status"], "a_certifier");
 }
@@ -336,6 +349,7 @@ async fn billing_settings_belong_to_the_direction(pool: PgPool) {
                      "payment_days": 15, "quote_validity_days": 45, "default_terms": "Paiement par virement."});
     assert_eq!(t.call(&t.assistante, "PUT", "/api/sales/settings", Some(new.clone())).await.0, 403);
     assert_eq!(t.call(&t.dg, "PUT", "/api/sales/settings", Some(new.clone())).await.0, 204);
+    t.app.logged("billing_settings_changed", "Paramètres de facturation").await;
     assert_eq!(t.call(&t.dg, "PUT", "/api/sales/settings", Some(json!({"company_name": "", "payment_days": 15, "quote_validity_days": 45}))).await.0, 422);
 
     // New documents use them; the company is copied into the invoice when issued.

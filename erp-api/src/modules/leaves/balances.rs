@@ -82,7 +82,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use super::rules;
-use crate::{auth::CurrentUser, error::AppError, modules::req_text, state::AppState};
+use crate::{auth::CurrentUser, error::AppError, journal, modules::req_text, security::client::Client, state::AppState};
 
 /// My own balance.
 pub async fn mine(State(state): State<AppState>, me: CurrentUser) -> AppResult<Json<Value>> {
@@ -160,7 +160,7 @@ pub struct NewAdjustment {
     pub reason: String,
 }
 
-pub async fn adjust(State(state): State<AppState>, me: CurrentUser, Json(b): Json<NewAdjustment>) -> AppResult<(StatusCode, Json<Value>)> {
+pub async fn adjust(State(state): State<AppState>, me: CurrentUser, client: Client, Json(b): Json<NewAdjustment>) -> AppResult<(StatusCode, Json<Value>)> {
     let role = role_of(&state, b.user_id).await?;
     if !can_adjust(&me, b.user_id, role) {
         return Err(AppError::Forbidden);
@@ -178,6 +178,9 @@ pub async fn adjust(State(state): State<AppState>, me: CurrentUser, Json(b): Jso
         .bind(me.id)
         .execute(&state.pool)
         .await?;
+    let name: String = sqlx::query_scalar("SELECT full_name FROM users WHERE id = $1").bind(b.user_id).fetch_one(&state.pool).await?;
+    let signed = if tenths > 0.0 { "+" } else { "" };
+    journal::trace(&state, &me, &client, "leave_balance_adjusted", format!("{name} — {signed}{} — {reason}", days::format_days(tenths as i32))).await;
     let balance = balance_of(&state.pool, b.user_id, &state.config).await?;
     Ok((StatusCode::CREATED, Json(json!({ "balance": balance.json() }))))
 }

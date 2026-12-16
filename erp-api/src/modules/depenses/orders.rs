@@ -17,6 +17,7 @@ use super::{ROLES_READ, ROLES_WRITE};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
+    journal,
     modules::{leaves, one_of, opt_text, req_text, require_roles, sales::settings, signatures},
     security::client::Client,
     state::AppState,
@@ -136,6 +137,17 @@ pub(crate) async fn full(state: &AppState, id: Uuid) -> AppResult<Value> {
     v["lines"] = json!(lines(state, id).await?);
     v["attachments"] = json!(attachments(state, id).await?);
     Ok(v)
+}
+
+/// « N° (or brouillon) — subject — total » for the journal.
+fn describe(o: &Order) -> String {
+    format!("{} — {} — {}", o.number.as_deref().unwrap_or("brouillon"), o.subject, journal::fcfa(o.total))
+}
+
+async fn trace_order(state: &AppState, me: &CurrentUser, client: &Client, kind: &str, id: Uuid, extra: &str) -> AppResult<()> {
+    let o = fetch(state, id).await?;
+    journal::trace(state, me, client, kind, format!("{}{extra}", describe(&o))).await;
+    Ok(())
 }
 
 pub(crate) fn frozen() -> AppError {
@@ -315,6 +327,7 @@ async fn write_lines(
 pub async fn create(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Json(input): Json<OrderInput>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require_roles(&me, ROLES_WRITE)?;
@@ -336,6 +349,7 @@ pub async fn create(
     .await?;
     write_lines(&mut tx, id, &c.lines).await?;
     tx.commit().await?;
+    trace_order(&state, &me, &client, "expense_created", id, "").await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "order": full(&state, id).await? })),
@@ -381,10 +395,11 @@ pub async fn update(
 pub async fn delete(
     State(state): State<AppState>,
     me: CurrentUser,
+    client: Client,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     require_roles(&me, ROLES_WRITE)?;
-    fetch(&state, id).await?;
+    let before = fetch(&state, id).await?;
     let files: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM expense_attachments WHERE order_id = $1")
             .bind(id)
@@ -402,6 +417,7 @@ pub async fn delete(
     for f in files {
         let _ = tokio::fs::remove_file(super::attachments_dir(&state).join(f.to_string())).await;
     }
+    journal::trace(&state, &me, &client, "expense_deleted", describe(&before)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -568,6 +584,7 @@ pub async fn send(
         let _ = signatures::withdraw(&state, &me, &client, request.id).await;
         return Err(e.into());
     }
+    trace_order(&state, &me, &client, "expense_sent", id, "").await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "order": full(&state, id).await? })),
@@ -615,6 +632,7 @@ pub async fn resend(
         .bind(me.id)
         .execute(&state.pool)
         .await?;
+    trace_order(&state, &me, &client, "expense_resent", id, "").await?;
     Ok(Json(json!({ "order": full(&state, id).await? })))
 }
 
@@ -682,5 +700,6 @@ pub async fn cancel(
             "Cet ordre de dépense vient de changer : rechargez la page.".into(),
         ));
     }
+    trace_order(&state, &me, &client, "expense_cancelled", id, &format!(" ; motif : {reason}")).await?;
     Ok(Json(json!({ "order": full(&state, id).await? })))
 }

@@ -20,6 +20,8 @@ use super::{
 };
 use crate::{
     auth::CurrentUser,
+    journal,
+    security::client::Client,
     error::{AppError, AppResult},
     mail::Email,
     modules::{
@@ -359,7 +361,7 @@ pub struct Decision {
     pub comment: Option<String>,
 }
 
-async fn decide(state: &AppState, me: &CurrentUser, id: Uuid, accept: bool, comment: Option<String>) -> AppResult<Json<Value>> {
+async fn decide(state: &AppState, me: &CurrentUser, client: &Client, id: Uuid, accept: bool, comment: Option<String>) -> AppResult<Json<Value>> {
     let r = visible(state, me, id).await?;
     if !rules::can_decide(me, r.user_id, r.role()) {
         return Err(AppError::Forbidden);
@@ -383,6 +385,9 @@ async fn decide(state: &AppState, me: &CurrentUser, id: Uuid, accept: bool, comm
     let r = fetch(state, id).await?;
     let verdict = if accept { "acceptée" } else { "refusée" };
     let what = format!("{} {}", kind_label(&r.kind), period(&r));
+    let motif = if accept { String::new() } else { comment.as_deref().map(|c| format!(" ; motif : {c}")).unwrap_or_default() };
+    let kind = if accept { "leave_accepted" } else { "leave_refused" };
+    journal::trace(state, me, client, kind, format!("{} — {what}{motif}", r.user_name)).await;
     let note = comment.as_deref().map(|c| format!("\nCommentaire : {c}")).unwrap_or_default();
     let mine = link(state, "/conges", id);
     notify_user(state, r.user_id, &format!("Votre demande de congé est {verdict}"), &|name| {
@@ -397,15 +402,15 @@ async fn decide(state: &AppState, me: &CurrentUser, id: Uuid, accept: bool, comm
     Ok(Json(json!({ "request": r.json(None) })))
 }
 
-pub async fn accept(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, body: Option<Json<Decision>>) -> AppResult<Json<Value>> {
-    decide(&state, &me, id, true, body.and_then(|Json(b)| b.comment)).await
+pub async fn accept(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>, body: Option<Json<Decision>>) -> AppResult<Json<Value>> {
+    decide(&state, &me, &client, id, true, body.and_then(|Json(b)| b.comment)).await
 }
 
-pub async fn refuse(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>, body: Option<Json<Decision>>) -> AppResult<Json<Value>> {
-    decide(&state, &me, id, false, body.and_then(|Json(b)| b.comment)).await
+pub async fn refuse(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>, body: Option<Json<Decision>>) -> AppResult<Json<Value>> {
+    decide(&state, &me, &client, id, false, body.and_then(|Json(b)| b.comment)).await
 }
 
-pub async fn cancel(State(state): State<AppState>, me: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+pub async fn cancel(State(state): State<AppState>, me: CurrentUser, client: Client, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
     let r = visible(&state, &me, id).await?;
     if r.user_id != me.id {
         return Err(AppError::Forbidden);
@@ -423,6 +428,8 @@ pub async fn cancel(State(state): State<AppState>, me: CurrentUser, Path(id): Pa
         return Err(AppError::Conflict("Cette demande a déjà été traitée.".into()));
     }
     event(&state, id, me.id, "annulee", None).await?;
+    let was = if r.status == "acceptee" { " (déjà acceptée)" } else { "" };
+    journal::trace(&state, &me, &client, "leave_cancelled", format!("{} — {} {}{was}", r.user_name, kind_label(&r.kind), period(&r))).await;
     if r.status == "acceptee" {
         let what = format!("{} {}", kind_label(&r.kind), period(&r));
         let theirs = link(&state, "/conges/calendrier", id);
