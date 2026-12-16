@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod geo;
+pub mod backup;
 pub mod journal;
 pub mod mail;
 pub mod modules;
@@ -43,6 +44,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/auth/sessions/{id}", axum::routing::delete(auth::my_sessions::close))
         .route("/admin/journal", get(journal::list))
         .route("/admin/journal/people", get(journal::people))
+        .route("/admin/sauvegardes", get(backup::routes::page))
+        .route("/admin/sauvegardes/lancer", post(backup::routes::launch))
+        .route("/admin/sauvegardes/google", axum::routing::delete(backup::routes::google_disconnect))
+        .route("/admin/sauvegardes/google/debut", post(backup::routes::google_start))
+        .route("/admin/sauvegardes/google/retour", post(backup::routes::google_return))
         .route("/auth/password/forgot", post(h::forgot_password))
         .route("/auth/password/token", post(h::token_info))
         .route("/auth/password/set", post(h::set_password))

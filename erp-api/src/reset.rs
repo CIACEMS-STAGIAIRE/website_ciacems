@@ -15,6 +15,8 @@ use crate::{security::client::Client, state::AppState, users};
 /// Accounts, settings and the vaults (real secrets, not trials).
 pub const KEPT: &[&str] = &[
     "_sqlx_migrations",
+    "backups",
+    "drive_connection",
     "users",
     "billing_settings",
     "expense_structures",
@@ -28,6 +30,7 @@ pub const KEPT: &[&str] = &[
 
 /// The trial data, its numbering counters, sessions and the sign-in log.
 pub const WIPED: &[&str] = &[
+    "drive_oauth_states",
     "activity_reports",
     "agenda_events",
     "agenda_feeds",
@@ -93,6 +96,21 @@ async fn private(path: &Path, mode: u32) -> Result<()> {
     tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).await.context("droits de la sauvegarde")
 }
 
+/// `pg_dump --format=custom` of the database into `file`; the password goes through
+/// the environment, never the command line.
+pub async fn dump_database(database_url: &str, file: &Path) -> Result<()> {
+    let (url, password) = split_password(database_url);
+    let mut pg_dump = tokio::process::Command::new("pg_dump");
+    if let Some(p) = password {
+        pg_dump.env("PGPASSWORD", p);
+    }
+    let dump = pg_dump.arg("--format=custom").arg("--file").arg(file).arg("--dbname").arg(url).output().await.context("pg_dump introuvable")?;
+    if !dump.status.success() {
+        bail!("pg_dump a échoué : {}", String::from_utf8_lossy(&dump.stderr).trim());
+    }
+    Ok(())
+}
+
 /// Writes `base.dump` and `documents.tar.gz` into `<documents_dir>/.sauvegardes/<date>/`.
 pub async fn backup(state: &AppState, database_url: &str) -> Result<PathBuf> {
     let docs = &state.config.documents_dir;
@@ -111,23 +129,7 @@ pub async fn backup(state: &AppState, database_url: &str) -> Result<PathBuf> {
     let done = async {
         private(&docs.join(BACKUPS), 0o700).await?;
         private(&dir, 0o700).await?;
-        let (url, password) = split_password(database_url);
-        let mut pg_dump = tokio::process::Command::new("pg_dump");
-        if let Some(p) = password {
-            pg_dump.env("PGPASSWORD", p);
-        }
-        let dump = pg_dump
-            .arg("--format=custom")
-            .arg("--file")
-            .arg(dir.join("base.dump"))
-            .arg("--dbname")
-            .arg(url)
-            .output()
-            .await
-            .context("pg_dump introuvable")?;
-        if !dump.status.success() {
-            bail!("pg_dump a échoué : {}", String::from_utf8_lossy(&dump.stderr).trim());
-        }
+        dump_database(database_url, &dir.join("base.dump")).await?;
         let tar = tokio::process::Command::new("tar")
             .arg("czf")
             .arg(dir.join("documents.tar.gz"))

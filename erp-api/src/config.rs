@@ -130,7 +130,24 @@ pub struct Config {
     pub vault_kdf_mib: u32,
     /// An open vault locks itself after this much inactivity.
     pub vault_idle: Duration,
+    /// Google OAuth client for the Drive backups (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).
+    pub google_client_id: Option<String>,
+    pub google_client_secret: Option<String>,
+    /// Public age key the backups are encrypted to (BACKUP_AGE_RECIPIENT, "age1…").
+    pub backup_age_recipient: Option<String>,
+    /// Google endpoints; only tests point them elsewhere.
+    pub google_auth_url: String,
+    pub google_token_url: String,
+    pub google_api_base: String,
+    /// Upload chunk size (a multiple of 256 KiB) and the first retry delay.
+    pub backup_chunk_bytes: usize,
+    pub backup_retry_ms: u64,
 }
+
+const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const GOOGLE_API_BASE: &str = "https://www.googleapis.com";
+const BACKUP_CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 fn var(name: &str) -> Option<String> {
     env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
@@ -264,6 +281,14 @@ impl Config {
                 }
                 Duration::from_secs(60 * min)
             },
+            google_client_id: var("GOOGLE_CLIENT_ID"),
+            google_client_secret: var("GOOGLE_CLIENT_SECRET"),
+            backup_age_recipient: var("BACKUP_AGE_RECIPIENT"),
+            google_auth_url: GOOGLE_AUTH_URL.into(),
+            google_token_url: GOOGLE_TOKEN_URL.into(),
+            google_api_base: GOOGLE_API_BASE.into(),
+            backup_chunk_bytes: BACKUP_CHUNK_BYTES,
+            backup_retry_ms: 1000,
         })
     }
 
@@ -295,6 +320,14 @@ impl Config {
             vault_key: Some(b"test-vault-key-0123456789abcdef!!".to_vec()),
             vault_kdf_mib: 1,
             vault_idle: Duration::from_secs(300),
+            google_client_id: None,
+            google_client_secret: None,
+            backup_age_recipient: None,
+            google_auth_url: GOOGLE_AUTH_URL.into(),
+            google_token_url: GOOGLE_TOKEN_URL.into(),
+            google_api_base: GOOGLE_API_BASE.into(),
+            backup_chunk_bytes: BACKUP_CHUNK_BYTES,
+            backup_retry_ms: 1000,
         }
     }
 

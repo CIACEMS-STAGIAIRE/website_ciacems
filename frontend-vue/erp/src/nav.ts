@@ -17,6 +17,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
         ? [
             { label: 'Comptes', icon: 'key', to: '/comptes' },
             { label: 'Journal', icon: 'note', to: '/journal' },
+            { label: 'Sauvegardes', icon: 'lock', to: '/sauvegardes' },
             { label: 'Paramètres des dépenses', icon: 'invoice', to: '/depenses/parametres' },
           ]
         : []

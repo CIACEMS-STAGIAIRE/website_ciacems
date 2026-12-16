@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Règles de confidentialité — ERP CIACEMS</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+body { margin: 0; background: #f2f5fa; color: #0f1d2e; font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 40px 24px 64px; }
+header img { display: block; margin-bottom: 24px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 8px; }
+h2 { font-size: 20px; margin: 32px 0 8px; }
+.maj { color: #5b6b80; font-size: 14px; margin: 0 0 24px; }
+ul { padding-left: 22px; }
+li { margin: 4px 0; }
+a { color: #1d5f93; }
+footer { margin-top: 40px; font-size: 14px; color: #5b6b80; }
+</style>
+</head>
+<body>
+<main>
+<header><a href="https://ciacems.net/"><img src="/logo-ciacems.png" alt="CIACEMS" width="120" height="88"></a></header>
+<h1>Règles de confidentialité</h1>
+<p class="maj">ERP CIACEMS (erp.ciacems.net) — dernière mise à jour : 16 décembre 2026</p>
+
+<p>ERP CIACEMS est l'application de gestion interne du cabinet d'ingénierie informatique CIACEMS, à Abidjan (Côte d'Ivoire). Elle est publiée par CIACEMS et réservée à son personnel. Ces règles expliquent quelles données l'application collecte, comment elle les utilise, avec qui elle les partage et comment elles sont protégées et supprimées.</p>
+
+<h2>1. Données collectées par l'application</h2>
+<ul>
+<li><strong>Comptes du personnel</strong> : nom, adresse e-mail professionnelle, rôle, mot de passe (stocké uniquement sous forme d'empreinte Argon2id, jamais en clair).</li>
+<li><strong>Données de travail du cabinet</strong> : clients, projets, tâches, pointages, congés, ventes, dépenses, rapports et documents déposés par le personnel.</li>
+<li><strong>Données de sécurité</strong> : sessions de connexion (adresse IP, navigateur), et journal des actions (qui a fait quoi, et quand), pour protéger les comptes et retrouver l'origine d'une modification.</li>
+</ul>
+
+<h2>2. Données Google auxquelles l'application accède</h2>
+<p>Un administrateur du cabinet peut connecter l'application au compte Google Drive du cabinet, pour y stocker les sauvegardes de l'ERP. L'application demande pour cela une seule autorisation : <code>https://www.googleapis.com/auth/drive.file</code>. Avec cette autorisation :</p>
+<ul>
+<li>l'application <strong>voit uniquement les fichiers et dossiers qu'elle a créés elle-même</strong> : le dossier « Sauvegardes ERP » et les fichiers de sauvegarde qu'il contient ;</li>
+<li>elle <strong>n'a aucun accès</strong> aux autres fichiers du Drive, aux e-mails, aux contacts, à l'agenda ni à aucune autre donnée du compte Google ;</li>
+<li>elle lit l'<strong>adresse e-mail du compte Google connecté</strong>, uniquement pour l'afficher sur la page Sauvegardes (« Drive connecté : … »), afin que les administrateurs sachent sur quel compte partent les sauvegardes.</li>
+</ul>
+
+<h2>3. Utilisation des données Google</h2>
+<p>L'accès au Drive sert à une seule chose : <strong>déposer chaque nuit une sauvegarde chiffrée de l'ERP</strong> dans le dossier « Sauvegardes ERP », lister les sauvegardes de ce dossier et effacer les plus anciennes selon la règle de conservation (une par jour sur 7 jours, une par semaine sur 4 semaines, une par mois sur 6 mois).</p>
+<p>Les données Google ne sont pas utilisées pour de la publicité, ne sont pas vendues, ne servent pas à entraîner des modèles d'intelligence artificielle, et ne sont lues par aucune personne en dehors des administrateurs du cabinet.</p>
+<p>L'utilisation et le transfert vers toute autre application des informations reçues des API Google par ERP CIACEMS respectent les <a href="https://developers.google.com/terms/api-services-user-data-policy">Règles relatives aux données utilisateur des services d'API Google</a>, y compris les exigences d'utilisation limitée (« Limited Use »).</p>
+
+<h2>4. Stockage et protection</h2>
+<ul>
+<li>Les sauvegardes sont <strong>chiffrées sur le serveur avant l'envoi</strong> (outil age). La clé qui permet de les relire est conservée par la direction du cabinet, hors du serveur et hors du Drive : ni Google ni une personne ayant accès au Drive ne peut lire leur contenu.</li>
+<li>Le jeton d'accès Google est stocké dans la base de l'ERP sous forme chiffrée ; il n'apparaît jamais dans une page, un e-mail ou le journal.</li>
+<li>L'application est hébergée sur un serveur administré par CIACEMS ; les échanges se font en HTTPS.</li>
+</ul>
+
+<h2>5. Partage</h2>
+<p>Les données ne sont partagées avec aucun tiers. Les seuls services externes utilisés sont Google Drive (stockage des sauvegardes chiffrées, décrit ci-dessus) et le service d'envoi d'e-mails du cabinet (codes de connexion et alertes destinés au personnel).</p>
+
+<h2>6. Conservation et suppression</h2>
+<ul>
+<li>Les sauvegardes sur le Drive sont effacées automatiquement au-delà de six mois.</li>
+<li>Un administrateur peut <strong>déconnecter Google Drive</strong> à tout moment depuis la page Sauvegardes : le jeton d'accès est alors supprimé de l'ERP. L'accès peut aussi être retiré depuis le compte Google, dans « Sécurité → Applications tierces ayant accès à votre compte ».</li>
+<li>Les fichiers de sauvegarde déjà déposés restent dans le Drive du cabinet, qui peut les supprimer lui-même.</li>
+<li>Un membre du personnel peut demander la consultation, la correction ou la suppression de ses données à la direction.</li>
+</ul>
+
+<h2>7. Contact</h2>
+<p>CIACEMS, Abidjan, Côte d'Ivoire — <a href="https://ciacems.net/contact">ciacems.net/contact</a>.</p>
+<footer><a href="/confidentialite">Règles de confidentialité</a> · <a href="/conditions">Conditions d'utilisation</a> · <a href="https://ciacems.net/">ciacems.net</a></footer>
+</main>
+</body>
+</html>

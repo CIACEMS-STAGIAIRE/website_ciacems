@@ -65,6 +65,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'coffre', component: () => import('./views/modules/VaultPage.vue'), meta: { roles: ['admin', 'direction'], title: 'Coffre-fort' } },
       { path: 'comptes', component: () => import('./views/app/AdminUsers.vue'), meta: { roles: ['admin'], title: 'Comptes' } },
       { path: 'journal', component: () => import('./views/app/JournalPage.vue'), meta: { roles: ['admin'], title: 'Journal' } },
+      { path: 'sauvegardes', component: () => import('./views/app/BackupsPage.vue'), meta: { roles: ['admin'], title: 'Sauvegardes' } },
+      { path: 'sauvegardes/google', component: () => import('./views/app/GoogleReturn.vue'), meta: { roles: ['admin'], title: 'Sauvegardes' } },
       { path: 'mon-compte', component: () => import('./views/app/MyAccount.vue'), meta: { title: 'Mon compte' } },
     ],
   },

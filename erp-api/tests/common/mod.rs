@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 //! Shared helpers for the integration tests.
 
+pub mod fake_drive;
+
 use std::{
     net::SocketAddr,
     sync::{Arc, Mutex},
