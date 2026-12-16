@@ -593,3 +593,138 @@ async fn reserve_a_l_admin(pool: PgPool) {
         }
     }
 }
+
+/// Every file under `dir`, by relative path, except the backup's own work folders.
+fn tree(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fn walk(
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        out: &mut std::collections::BTreeMap<String, Vec<u8>>,
+    ) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            if rel.starts_with(".sauvegarde") {
+                continue;
+            }
+            if p.is_dir() {
+                walk(root, &p, out);
+            } else {
+                out.insert(rel, std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let mut out = Default::default();
+    walk(dir, dir, &mut out);
+    out
+}
+
+async fn counts(pool: &PgPool) -> Vec<i64> {
+    let mut out = Vec::new();
+    for q in [
+        "SELECT count(*) FROM users",
+        "SELECT count(*) FROM sales_documents",
+        "SELECT count(*) FROM documents",
+    ] {
+        out.push(sqlx::query_scalar(q).fetch_one(pool).await.unwrap());
+    }
+    out
+}
+
+/// The steps of docs/restauration-sauvegarde.md, run for real: decrypt, extract,
+/// pg_restore into a fresh database, documents back in place.
+#[sqlx::test]
+async fn restauration_complete(pool: PgPool) {
+    let t = setup(pool.clone(), |_| {}).await;
+    connect(&t).await;
+    t.app.user("awa@ciacems.net", Role::Assistante).await;
+    // A client and a sale.
+    let r = t
+        .app
+        .call(
+            "POST",
+            "/api/clients",
+            Some(json!({"name": "Ministère du Plan", "kind": "administration"})),
+            &t.root,
+            IP,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let client = r.body["id"].as_str().unwrap();
+    let r = t
+        .app
+        .call(
+            "POST",
+            "/api/sales",
+            Some(json!({"kind": "devis", "client_id": client, "subject": "Audit", "lines": [
+                {"description": "Audit du réseau", "quantity": 100, "unit_price": 150000, "discount_pct": 0, "tva_rate": 18}
+            ]})),
+            &t.root,
+            IP,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    // A filed document.
+    let boundary = "----erp-test-boundary";
+    let pdf = b"%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nContrat de maintenance\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"contrat.pdf\"\r\nContent-Type: application/pdf\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(pdf);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let (st, _, out) = t
+        .app
+        .raw(
+            "POST",
+            "/api/documents",
+            Some(&format!("multipart/form-data; boundary={boundary}")),
+            body,
+            &t.root,
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{}", String::from_utf8_lossy(&out));
+
+    let before = counts(&pool).await;
+    assert!(before.iter().all(|n| *n > 0), "{before:?}");
+    let docs_before = tree(&t.app.state.config.documents_dir);
+    assert!(!docs_before.is_empty());
+
+    let id = launch(&t).await;
+    assert_eq!(wait_done(&t, &id).await["status"], "reussie");
+    let files = t.fake.files();
+    let out = untar(&t.identity, &files[0].bytes);
+
+    // pg_restore into a brand-new database.
+    let fresh = format!("erp_restore_{}", Uuid::new_v4().simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {fresh}")))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let url = test_url(&pool).await;
+    let (server, _) = url.rsplit_once('/').unwrap();
+    let fresh_url = format!("{server}/{fresh}");
+    let st = std::process::Command::new("pg_restore")
+        .args([
+            "--no-owner",
+            "--no-privileges",
+            "--exit-on-error",
+            "--dbname",
+        ])
+        .arg(&fresh_url)
+        .arg(out.join("base.dump"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let restored = PgPool::connect(&fresh_url).await.unwrap();
+    assert_eq!(counts(&restored).await, before);
+    restored.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {fresh}")))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Documents byte for byte.
+    assert_eq!(tree(&out.join("documents")), docs_before);
+    std::fs::remove_dir_all(&out).unwrap();
+}
