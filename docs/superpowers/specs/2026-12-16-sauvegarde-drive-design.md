@@ -11,7 +11,7 @@ Aujourd'hui, aucune sauvegarde de l'ERP n'existe : pas de sauvegarde programmée
 - Chaque nuit à 2 h (heure d'Abidjan = UTC), une sauvegarde complète de l'ERP : base `db_erp` + tout le volume des documents (documents, pièces jointes, PDF signés, coffre-fort, certificats de congés).
 - Archive **chiffrée avant de quitter le serveur** ; seule la personne qui détient la clé privée de sauvegarde peut la lire. Le serveur ne détient que la clé publique : un attaquant qui prend le serveur ne peut pas lire les anciennes sauvegardes du Drive.
 - Envoi dans un dossier « Sauvegardes ERP » du Drive.
-- Rétention : 7 sauvegardes quotidiennes, 4 hebdomadaires (dimanche), 6 mensuelles (1re du mois) ; le reste est supprimé du Drive automatiquement.
+- Rétention : 7 sauvegardes quotidiennes, 4 hebdomadaires (la dernière de chaque semaine), 6 mensuelles (la dernière de chaque mois ; plus sûr qu'un jour fixe, qui serait perdu si la sauvegarde de ce jour-là échouait) ; le reste est supprimé du Drive automatiquement.
 - Visibilité pour l'administrateur : page « Sauvegardes » (état, liste, bouton « Sauvegarder maintenant », connexion du Drive), lignes au Journal (« Sauvegarde réussie — 412 Mo », « Sauvegarde échouée — motif »), e-mail à l'administrateur en cas d'échec ou si aucune sauvegarde n'a réussi depuis 48 h.
 - Procédure de restauration écrite et **testée une fois** avant de déclarer la fonction terminée.
 
@@ -49,7 +49,7 @@ Aujourd'hui, aucune sauvegarde de l'ERP n'existe : pas de sauvegarde programmée
 ### Connexion du Drive (une fois)
 
 - Variables Dokploy : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `BACKUP_AGE_RECIPIENT` (clé publique age, `age1…`). Si l'une manque, la sauvegarde est désactivée et la page le dit.
-- Page admin « Sauvegardes » → bouton **« Connecter Google Drive »** : redirection vers Google (portée `drive.file` + `email` pour connaître l'adresse du compte, `access_type=offline`, `prompt=consent`, paramètre `state` aléatoire).
+- Page admin « Sauvegardes » → bouton **« Connecter Google Drive »** : redirection vers Google (portée `drive.file` seule — l'adresse du compte se lit par l'API Drive `about` — `access_type=offline`, `prompt=consent`, paramètre `state` aléatoire).
 - *Choix de Claude (cookie `SameSite=Strict`) :* au retour de Google, le navigateur n'envoie pas le cookie de session. Google renvoie donc vers une **page de l'interface** (`https://erp.ciacems.net/sauvegardes/google`) ; cette page envoie aussitôt `code` + `state` à l'API par un appel ordinaire (le cookie part, contrôle admin + Origin habituels). Le `state` est enregistré en base, lié à la session qui l'a demandé, à usage unique, valable 10 minutes. Le jeton de rafraîchissement reçu est **chiffré avec la clé du serveur (`VAULT_KEY`)** et stocké en base ; il n'est jamais renvoyé au navigateur. La page affiche ensuite « Drive connecté : itciacems@gmail.com » et un bouton « Déconnecter ». Connexion et déconnexion sont notées au Journal avec l'adresse du compte.
 - *Choix de Claude :* tout compte Google est accepté (pas de liste d'adresses autorisées), mais l'adresse est affichée en évidence sur la page et dans le Journal ; changer de compte reste possible sans redéployer.
 - `VAULT_KEY` est défini en production. S'il manquait, la sauvegarde serait désactivée (comme pour les trois variables Google/age), sans empêcher le serveur de démarrer.
