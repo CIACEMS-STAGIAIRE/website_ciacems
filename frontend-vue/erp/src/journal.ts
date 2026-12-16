@@ -93,6 +93,12 @@ const LABELS: Record<string, string> = {
   letter_validated: 'Courrier validé',
   letter_to_parapheur: 'Courrier envoyé au parapheur',
   project_deleted: 'Projet supprimé',
+  // Sauvegardes
+  backup_succeeded: 'Sauvegarde réussie',
+  backup_failed: 'Sauvegarde échouée',
+  backup_stale: 'Alerte : aucune sauvegarde depuis 48 h',
+  drive_connected: 'Google Drive connecté',
+  drive_disconnected: 'Google Drive déconnecté',
 }
 
 export function eventLabel(kind: string): string {
@@ -111,6 +117,7 @@ export const groupLabels: Record<string, string> = {
   conges: 'Congés',
   courriers: 'Courriers',
   projets: 'Projets',
+  sauvegardes: 'Sauvegardes',
   autres: 'Autres',
 }
 
